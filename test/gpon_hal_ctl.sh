@@ -308,7 +308,7 @@ case $cmd in
     subs)         [ -f "$MOCK_LOG" ] && sed -n 's/.*MOCK SUBSCRIBE \(.*\) type=.*/\1/p' "$MOCK_LOG" | sort -u ;;
     mocklog)      tail -n "${1:-40}" "$MOCK_LOG" ;;
     get)          cmd_get "$@" ;;
-    mark)         mkdir -p "$WORK_DIR"; log_size > "$CLI_MARK_FILE"; log "GPON log mark set at byte $(cat "$CLI_MARK_FILE")" ;;
+    mark)         mkdir -p "$WORK_DIR"; log_size > "$CLI_MARK_FILE"; log "GPON log mark set (offset $(cut -d: -f1 "$CLI_MARK_FILE"))" ;;
     t2)           cmd_t2 "$@" ;;
     log)          cmd_log "$@" ;;
     expect-dm)    cmd_expect_dm "$@" ;;

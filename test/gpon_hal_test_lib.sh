@@ -122,22 +122,61 @@ die() { echo "ERROR: $*" >&2; exit 2; }
 nap() { sleep "$1" 2>/dev/null || sleep 1; }
 
 # ---------------------------------------------------------------------------
-# GPON log (byte offsets survive appends; a rotation makes the new file "new")
+# GPON log. The log is rolled/truncated by the logger (for example at every
+# GponManager start), so a bare byte offset is not enough. A position is
+# "<offset>:<first line of the file>"; the first line identifies the file.
 # ---------------------------------------------------------------------------
-LOG_MARK=0
+LOG_MARK=0:
 
-log_size() { if [ -f "$GPON_LOG" ]; then wc -c < "$GPON_LOG" | tr -d ' '; else echo 0; fi; }
+log_first() { head -n 1 "$1" 2>/dev/null | tr -d '\r' | cut -c1-120; }
+
+file_size() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
+
+# log_size: print the current position token (used for marks).
+log_size() { echo "$(file_size "$GPON_LOG"):$(log_first "$GPON_LOG")"; }
 
 mark() { LOG_MARK=$(log_size); }
 
-# since <offset>: GPON log content appended after <offset>
+# rolled_log <n>: the n-th rolled copy of the GPON log (...txt.0 -> ...txt.<n>)
+rolled_log() { echo "${GPON_LOG%.0}.$1"; }
+
+# since <position>: GPON log content written after <position>, also when the log
+# was rolled in between (the rolled copies and the new file are included).
 since() {
-    size=$(log_size)
-    if [ "$size" -lt "$1" ]; then
-        cat "$GPON_LOG" 2>/dev/null
-    else
-        tail -c +"$(($1 + 1))" "$GPON_LOG" 2>/dev/null
+    off=${1%%:*}
+    id=${1#*:}
+    [ "$id" = "$1" ] && id=
+    case $off in ''|*[!0-9]*) off=0 ;; esac
+    if [ -z "$id" ] || [ "$id" = "$(log_first "$GPON_LOG")" ]; then
+        if [ "$(file_size "$GPON_LOG")" -lt "$off" ]; then
+            cat "$GPON_LOG" 2>/dev/null
+        else
+            tail -c +"$((off + 1))" "$GPON_LOG" 2>/dev/null
+        fi
+        return 0
     fi
+    # Rolled: find the copy that still holds the marked file, then walk forward.
+    k=1
+    while [ "$k" -le 5 ]; do
+        [ "$(log_first "$(rolled_log "$k")")" = "$id" ] && break
+        k=$((k + 1))
+    done
+    if [ "$k" -le 5 ]; then
+        tail -c +"$((off + 1))" "$(rolled_log "$k")" 2>/dev/null
+        k=$((k - 1))
+        while [ "$k" -ge 1 ]; do cat "$(rolled_log "$k")" 2>/dev/null; k=$((k - 1)); done
+    fi
+    cat "$GPON_LOG" 2>/dev/null
+}
+
+# harvest: append the [T2] / "t2 send failed" lines written since the last call to
+# $T2_ALL (set by the test runner), so the summary survives log rolling.
+HARVEST_MARK=
+harvest() {
+    [ -n "$T2_ALL" ] || return 0
+    [ -n "$HARVEST_MARK" ] || return 0
+    since "$HARVEST_MARK" | tr -d '\r' | grep -E "\[T2\]|t2 send failed" >> "$T2_ALL" 2>/dev/null
+    HARVEST_MARK=$(log_size)
 }
 
 since_mark() { since "$LOG_MARK"; }
@@ -269,6 +308,7 @@ stop_mock() {
 # GponManager service and vendor HAL
 # ---------------------------------------------------------------------------
 gpon_stop() {
+    harvest
     systemctl stop "$SERVICE" 2>/dev/null
     i=0
     while pidof GponManager > /dev/null 2>&1 && [ $i -lt 15 ]; do sleep 1; i=$((i + 1)); done

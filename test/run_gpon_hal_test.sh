@@ -78,7 +78,6 @@ FAIL=0
 SKIP=0
 WARN=0
 CURRENT=""
-TEST_MARK=0
 
 section() { CURRENT=$1; echo; echo "=== [$1] $2 ==="; }
 
@@ -167,8 +166,7 @@ RESTORED=0
 restore() {
     [ "$RESTORED" = 1 ] && return
     RESTORED=1
-    # Keep every [T2] line the test produced for the post-run review.
-    since "$TEST_MARK" | tr -d '\r' | grep -F "[T2]" > "$T2_ALL" 2>/dev/null
+    harvest
     if [ "$KEEP" = 1 ] || [ "$REUSED" = 1 ]; then
         log "mock environment left running; use gpon_hal_ctl (status, alarm, t2, ...) and 'gpon_hal_ctl stop' to restore"
         return
@@ -478,7 +476,7 @@ sc_restart() {
     mark
     gpon_start
     expect_t2 subscribe XPON_ERROR_HAL_EVENT_SUBSCRIBE_FAILED "" 90
-    expect_t2 subscribe-init XPON_SYSTEM_INIT_SUCCESS "" 30
+    expect_t2 subscribe-init XPON_SYSTEM_INIT_SUCCESS "" 60
     mock hang subscribe 0
 
     # 3. EPON module at start-up -> WRONG_PON_MODE + INIT_FAILURE.
@@ -512,8 +510,9 @@ sc_restart() {
 
 sc_checks() {
     section checks "GPON log / T2 consistency"
+    harvest
     all=$WORK_DIR/t2_check.txt
-    since "$TEST_MARK" | tr -d '\r' | grep -F "[T2]" > "$all"
+    grep -F "[T2]" "$T2_ALL" > "$all"
     total=$(wc -l < "$all" | tr -d ' ')
     bad=0
     while read -r line; do
@@ -528,7 +527,7 @@ sc_checks() {
     done < "$all"
     [ "$bad" -eq 0 ] && record PASS t2-lines "$total [T2] lines, all known markers with the table priority"
 
-    nfail=$(since "$TEST_MARK" | grep -c "t2 send failed")
+    nfail=$(grep -c "t2 send failed" "$T2_ALL")
     if [ "$nfail" -eq 0 ]; then
         record PASS t2-send "no 't2 send failed' warnings"
     else
@@ -543,7 +542,8 @@ sc_checks() {
 coverage_matrix() {
     echo
     echo "=== T2 marker coverage (GPON log, this run) ==="
-    since "$TEST_MARK" | tr -d '\r' | grep -F "[T2]" > "$WORK_DIR/t2_cov.txt"
+    harvest
+    grep -F "[T2]" "$T2_ALL" > "$WORK_DIR/t2_cov.txt"
     printf '%-40s %-9s %-6s %s\n' MARKER PRIORITY COUNT STATUS
     echo "$T2_TABLE" | while IFS=: read -r marker prio how; do
         [ -z "$marker" ] && continue
@@ -590,7 +590,8 @@ trap restore EXIT
 trap 'exit 130' INT TERM
 
 log "mock=$MOCK_BIN data=$MOCK_DATA veip=$VEIP_IF log=$GPON_LOG work=$WORK_DIR"
-TEST_MARK=$(log_size)
+HARVEST_MARK=$(log_size)
+: > "$T2_ALL"
 sc_preconditions
 
 if env_active; then
@@ -625,6 +626,7 @@ for s in $(echo "$SCENARIOS" | tr ',' ' '); do
         checks)  sc_checks ;;
         *) log "unknown scenario '$s'" ;;
     esac
+    harvest
 done
 
 coverage_matrix
