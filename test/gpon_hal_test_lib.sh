@@ -161,7 +161,7 @@ marker_prio() { echo "$T2_TABLE" | grep "^$1:" | cut -d: -f2; }
 t2_wait() {
     waited=0
     while [ "$waited" -le "${3:-10}" ]; do
-        line=$(since_mark | tr -d '\r' | grep -E "$(t2_regex "$1" "$2")" | tail -1)
+        line=$(since_mark | tr -d '\r' | grep -E "$(t2_regex "$1" "$2")" | tail -n 1)
         [ -n "$line" ] && { echo "$line"; return 0; }
         sleep 1
         waited=$((waited + 1))
@@ -175,7 +175,7 @@ t2_line_prio() { echo "$1" | sed -n 's/.*\[T2\] *\([A-Z]*\) .*/\1/p'; }
 # dmcli
 # ---------------------------------------------------------------------------
 dm_get() {
-    dmcli eRT getv "$1" 2>/dev/null | tr -d '\r' | sed -n 's/.*value: *//p' | head -1 | sed 's/[[:space:]]*$//'
+    dmcli eRT getv "$1" 2>/dev/null | tr -d '\r' | sed -n 's/.*value: *//p' | head -n 1 | sed 's/[[:space:]]*$//'
 }
 
 dm_ok() { dmcli eRT getv "$1" 2>/dev/null | grep -q "Execution succeed"; }
@@ -340,7 +340,7 @@ resolve_paths() {
         done
     fi
     [ -f "$HAL_CONF" ] || die "GponManager HAL conf not found (set HAL_CONF)"
-    HAL_SCHEMA=$(sed -n 's/.*"hal_schema_path" *: *"\([^"]*\)".*/\1/p' "$HAL_CONF" | head -1)
+    HAL_SCHEMA=$(sed -n 's/.*"hal_schema_path" *: *"\([^"]*\)".*/\1/p' "$HAL_CONF" | head -n 1)
     [ -f "$HAL_SCHEMA" ] || die "HAL schema '$HAL_SCHEMA' from $HAL_CONF not found"
     if [ -z "$MOCK_BIN" ]; then
         for c in "$1/gpon_hal_mock" "$1/hal_mock/gpon_hal_mock" /usr/bin/gpon_hal_mock; do

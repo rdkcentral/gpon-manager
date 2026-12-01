@@ -184,8 +184,8 @@ sc_preconditions() {
     section pre "Preconditions"
     ini=/etc/debug.ini
     [ -f /nvram/debug.ini ] && ini=/nvram/debug.ini
-    level=$(grep -E "^LOG\.RDK\.GPONMANAGER *=" "$ini" 2>/dev/null | tail -1 | sed 's/.*= *//')
-    [ -z "$level" ] && level=$(grep -E "^LOG\.RDK\.DEFAULT *=" "$ini" 2>/dev/null | tail -1 | sed 's/.*= *//')
+    level=$(grep -E "^LOG\.RDK\.GPONMANAGER *=" "$ini" 2>/dev/null | tail -n 1 | sed 's/.*= *//')
+    [ -z "$level" ] && level=$(grep -E "^LOG\.RDK\.DEFAULT *=" "$ini" 2>/dev/null | tail -n 1 | sed 's/.*= *//')
     case $level in
         *INFO*|*DEBUG*|*TRACE*) record PASS loglevel "GPON log level '$level' ($ini) prints [T2] INFO lines" ;;
         *) record WARN loglevel "GPON log level '$level' ($ini); [T2] lines are INFO and may be filtered" ;;
