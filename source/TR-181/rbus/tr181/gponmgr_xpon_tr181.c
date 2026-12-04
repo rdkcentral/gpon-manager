@@ -98,11 +98,11 @@ static rbusDataElement_t g_elements[] = {
 
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Enable", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Status", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Alias", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only: "cpe-" + upper-case VEIP InterfaceName. */
+    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Alias", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only (BBF R/W): "cpe-" + upper-case VEIP InterfaceName. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Name", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Description", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only default text built from Alias. */
+    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Description", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only (BBF R/W): default text built from Alias. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.LastChange", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Computed by GPON Manager from VEIP OperationalState changes. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.LowerLayers", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Always empty: BBF expects LowerLayers unused for EthernetUNI. */
+    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.LowerLayers", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only (BBF R/W), always empty: BBF expects LowerLayers unused for EthernetUNI. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Upstream", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Always true: the VEIP is the gateway WAN interface. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.ANIs", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.InterdomainID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
@@ -133,7 +133,7 @@ static rbusDataElement_t g_elements[] = {
 
     {"Device.XPON.ONU.{i}.ANI.{i}.Enable", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only (BBF R/W): writing would switch the PON link off. Get needs WAN_MANAGER_UNIFICATION_ENABLED. */
     {"Device.XPON.ONU.{i}.ANI.{i}.Status", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.ANI.{i}.Alias", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only. Get not supported without WAN_MANAGER_UNIFICATION_ENABLED; access logs a warning. */
+    {"Device.XPON.ONU.{i}.ANI.{i}.Alias", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only (BBF writeOnceReadOnly). Get not supported without WAN_MANAGER_UNIFICATION_ENABLED; access logs a warning. */
     {"Device.XPON.ONU.{i}.ANI.{i}.Name", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* CPE-assigned constant "ANI<i>". */
     {"Device.XPON.ONU.{i}.ANI.{i}.LastChange", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Computed by GPON Manager from PhysicalMedia Status changes (HAL event or poll). */
     {"Device.XPON.ONU.{i}.ANI.{i}.PONMode", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* HAL PhysicalMedia.PonMode of the active medium; "Unknown" if not valid. */
@@ -521,6 +521,8 @@ static rbusError_t xpon_onu_get_handler(rbusHandle_t handle, rbusProperty_t prop
 
     rbusValue_Init(&value);
     if (strcmp(param, "Enable") == 0)
+        /* BBF deviation: BBF is the ONU admin enable (R/W); this is read-only HAL health (client connected),
+         * because disabling the ONU would take the WAN down. */
         rbusValue_SetBoolean(value, json_hal_is_client_connected() != 0);
     else if (strcmp(param, "Name") == 0)
     {
@@ -590,8 +592,10 @@ static rbusError_t xpon_transceiver_get_handler(rbusHandle_t handle, rbusPropert
     else if (strcmp(param, "VendorName") == 0)
         rc = xpon_set_string(value, media->ModuleVendor, sizeof(media->ModuleVendor), 256);
     else if (strcmp(param, "VendorPartNumber") == 0)
+        /* Best match: BBF is the SFF-8472 Vendor PN (16 chars); the HAL only has the module model name. */
         rc = xpon_set_string(value, media->ModuleName, sizeof(media->ModuleName), 256);
     else if (strcmp(param, "VendorRevision") == 0)
+        /* Best match: BBF is the SFF-8472 Vendor rev (4 chars); the HAL only has the module hardware version. */
         rc = xpon_set_string(value, media->ModuleVersion, sizeof(media->ModuleVersion), 256);
     else if (strcmp(param, "NominalBitRateDownstream") == 0)
         rbusValue_SetUInt32(value, media->NominalBitRateDownstream);
@@ -605,7 +609,8 @@ static rbusError_t xpon_transceiver_get_handler(rbusHandle_t handle, rbusPropert
         rbusValue_SetInt32(value, media->TxPower.SignalLevel);
     else if (strcmp(param, "Temperature") == 0)
     {
-        /* HAL CurrentTemp is in 0.1 degC (vendor data model); BBF wants whole degC, rounded half away from zero. */
+        /* Value deviation (precision): HAL CurrentTemp is 0.1 degC, BBF is whole degC, so it is rounded
+         * half away from zero. The raw value stays in X_RDK_ONT.PhysicalMedia.{i}.Temperature.CurrentTemp. */
         int temp = media->Temperature.CurrentTemp;
         if (temp < -2740)                                           /* Below absolute zero: bad HAL data. */
             rc = XPON_BAD_VALUE;
@@ -623,6 +628,7 @@ static rbusError_t xpon_transceiver_get_handler(rbusHandle_t handle, rbusPropert
         rc = xpon_set_pon_mode(value, media);
     else if (strcmp(param, "Identifier") == 0)
     {
+        /* Value deviation: derived from the HAL Cage, not read from the module EEPROM. */
         if (media->Cage == SFP)
             rbusValue_SetUInt32(value, 3);                          /* SFF-8024 Table 4-1: 03h = SFP/SFP+/SFP28. */
         else
@@ -706,6 +712,8 @@ static rbusError_t xpon_ani_get_handler(rbusHandle_t handle, rbusProperty_t prop
                                              : xpon_set_enum(value, media->Status, g_ifStates, XPON_COUNT(g_ifStates));
     else if (strcmp(param, "LastChange") == 0)
     {
+        /* Value deviation: computed from the last Status change seen by GPON Manager, so it restarts at 0
+         * when GPON Manager restarts (HAL LastChange is not pushed). */
         ULONG now = GponMgrDml_GetMonotonicSeconds();               /* Status stamped by the HAL event / poll parser. */
         rbusValue_SetUInt32(value, now >= media->StatusChangeTime ? (uint32_t)(now - media->StatusChangeTime) : 0);
     }
@@ -894,8 +902,10 @@ static rbusError_t xpon_gtc_get_handler(rbusHandle_t handle, rbusProperty_t prop
     else if (strcmp(param, "PSBdHECErrorCount") == 0)
         rbusValue_SetUInt32(value, (uint32_t)gtc->PSBdHecErrors);
     else if (strcmp(param, "HeaderHECErrorCount") == 0)
+        /* Best match: BBF counts DS XGTC/FS header HEC errors; the HAL does not say which header it counts. */
         rbusValue_SetUInt32(value, (uint32_t)gtc->HecErrorCount);
     else if (strcmp(param, "FrameHeaderHECErrors") == 0)
+        /* Best match: BBF counts XGEM delineation-loss events; the HAL does not say errors or events. */
         rbusValue_SetUInt32(value, (uint32_t)gtc->FrameHecErrors);
     else
         rc = RBUS_ERROR_INVALID_OPERATION;
@@ -952,6 +962,8 @@ static rbusError_t xpon_activation_get_handler(rbusHandle_t handle, rbusProperty
     else if (strcmp(param, "SerialNumber") == 0)
         rc = xpon_set_serial(value, ploam->SerialNumber, sizeof(ploam->SerialNumber));
     else if (strcmp(param, "ONUState") == 0)
+        /* Value deviation: XG(S)-PON/NG-PON2 merge O2 and O3 into BBF "O2-3"; HAL states 2/3 are
+         * still reported as O2/O3 whatever the PON mode. */
         rc = xpon_set_enum(value, ploam->RegistrationState, states, XPON_COUNT(states));
     else
         rc = RBUS_ERROR_INVALID_OPERATION;
@@ -1108,6 +1120,8 @@ static rbusError_t xpon_gem_totals_get_handler(rbusHandle_t handle, rbusProperty
         }
     GponMgrDml_GetData_release(data);
 
+    /* Value deviation: no ANI-level HAL counter, so this is the sum over existing GEM ports; it drops
+     * when a port is removed (BBF counters only increase) and each 32-bit port counter can wrap. */
     rbusValue_Init(&value);
     if (strcmp(param, "FramesSent") == 0)
         rbusValue_SetUInt64(value, sent);
@@ -1180,12 +1194,12 @@ static rbusError_t xpon_gem_get_handler(rbusHandle_t handle, rbusProperty_t prop
     else if (strcmp(param, "FramesReceived") == 0)
         rbusValue_SetUInt64(value, gem->ReceivedFrames);
     else if (strcmp(param, "Direction") == 0)
-        /* HAL gives no orientation for Unidirectional, so report it as-is: a value outside the BBF enumeration. */
+        /* Value deviation: BBF is UNI-to-ANI/ANI-to-UNI/bidirectional. The HAL gives no orientation for a
+         * Unidirectional port, so "unidirectional" (outside the BBF enumeration) is reported. */
         rbusValue_SetString(value, gem->TrafficType == Bidirectional ? "bidirectional" : "unidirectional");
     else if (strcmp(param, "PortType") == 0)
-        /* HAL TrafficType heuristic: bidirectional GEM ports carry unicast, unidirectional (downstream) ones multicast.
-         * "broadcast" is never reported. Vendor stacks (e.g. Broadcom) expose Gem.{i}.Type (Unicast/Multicast/Broadcast);
-         * once the RDK HAL schema adds X_RDK_ONT.Gem.{i}.Type, map it here directly instead. */
+        /* Best match (heuristic): the HAL has no port type, so Bidirectional -> unicast and Unidirectional ->
+         * multicast; "broadcast" is never reported. Map HAL Gem.{i}.Type here once the schema adds it. */
         rbusValue_SetString(value, gem->TrafficType == Bidirectional ? "unicast" : "multicast");
     else
         rc = RBUS_ERROR_INVALID_OPERATION;
@@ -1309,6 +1323,8 @@ static rbusError_t xpon_veip_get_handler(rbusHandle_t handle, rbusProperty_t pro
     }
     else if (strcmp(param, "LastChange") == 0)
     {
+        /* Value deviation: seconds since GPON Manager saw OperationalState change; restarts at 0 when
+         * GPON Manager restarts (the HAL has no VEIP LastChange). */
         ULONG now = GponMgrDml_GetMonotonicSeconds();
         rbusValue_SetUInt32(value, now >= veip->LastChangeTime ? (uint32_t)(now - veip->LastChangeTime) : 0);
     }
@@ -1349,7 +1365,7 @@ static rbusError_t xpon_uni_stats_get_handler(rbusHandle_t handle, rbusProperty_
         const char *param;
         const char *file;
         bool wide;              /* true: unsignedLong (64-bit) BBF counter. */
-    } counters[] = {
+    } counters[] = {                /* Value deviation: BytesSent/BytesReceived exclude preamble and FCS (BBF includes framing). */
         {"BytesSent", "tx_bytes", true},          {"BytesReceived", "rx_bytes", true},
         {"PacketsSent", "tx_packets", true},      {"PacketsReceived", "rx_packets", true},
         {"ErrorsSent", "tx_errors", false},       {"ErrorsReceived", "rx_errors", false},
