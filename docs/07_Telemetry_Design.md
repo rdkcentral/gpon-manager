@@ -119,6 +119,7 @@ The GPON-only ids are appended after the EPON-parity ids so existing id values d
 ## 4. Architecture
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#E8F0FE','primaryTextColor':'#172554','primaryBorderColor':'#2563EB','lineColor':'#475569','secondaryColor':'#ECFDF5','tertiaryColor':'#FEF3C7','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
 flowchart LR
     subgraph producers [GPON Manager producers]
         SSP[ssp_main.c<br/>init / cleanup / SHUTDOWN / INIT_FAILURE]
@@ -151,6 +152,35 @@ flowchart LR
     DSP --> BE
     BE -- "t2_event_s / t2_event_d" --> T2[(T2 daemon<br/>libtelemetry_msgsender)]
     BE -- "[T2] log line" --> LOG[(GPON Manager log)]
+
+    classDef producer1 fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef producer2 fill:#E0E7FF,stroke:#4F46E5,color:#312E81,stroke-width:2px;
+    classDef producer3 fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    classDef producer4 fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
+    classDef producer5 fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef producer6 fill:#FFEDD5,stroke:#EA580C,color:#7C2D12,stroke-width:2px;
+    classDef api fill:#FCE7F3,stroke:#DB2777,color:#831843,stroke-width:2px;
+    classDef mapper fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef table fill:#F3E8FF,stroke:#9333EA,color:#581C87,stroke-width:2px;
+    classDef formatter fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef dispatcher fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    classDef backend fill:#E2E8F0,stroke:#475569,color:#0F172A,stroke-width:2px;
+    classDef daemon fill:#FDE68A,stroke:#CA8A04,color:#713F12,stroke-width:2px;
+    classDef log fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+    class SSP producer1;
+    class OBJ producer2;
+    class HAL producer3;
+    class MAP producer4;
+    class CTL producer5;
+    class LSM producer6;
+    class API api;
+    class MAPR mapper;
+    class TBL table;
+    class FMT formatter;
+    class DSP dispatcher;
+    class BE backend;
+    class T2 daemon;
+    class LOG log;
 ```
 
 Build structure: `source/telemetry/` builds `libRdkGponManager_telemetry.la` (noinst), which is linked into the `GponManager` binary together with `$(T2_LIBS)`. It is listed first in `source/Makefile.am` `SUBDIRS`, so it is built before `TR-181` and `GponManager`.
@@ -267,12 +297,21 @@ Examples (all covered by the unit test; SC = STATE_CHANGE): O1→O5 = SC + DSD +
 ### 7.1 Normal Event (VEIP link up)
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#DBEAFE','actorBorder':'#2563EB','actorTextColor':'#172554','actorLineColor':'#60A5FA','signalColor':'#1E40AF','signalTextColor':'#172554','labelBoxBkgColor':'#EFF6FF','labelBoxBorderColor':'#60A5FA','labelTextColor':'#172554','noteBkgColor':'#E0F2FE','noteBorderColor':'#0284C7','noteTextColor':'#0C4A6E','activationBkgColor':'#BFDBFE','activationBorderColor':'#2563EB'}}}%%
 sequenceDiagram
     autonumber
-    participant SM as gponmgr_link_state_machine.c
-    participant API as gponmgr_telemetry.h
-    participant Telem as gponmgr_telemetry.c
-    participant T2D as T2 daemon
+    box rgb(219, 234, 254) Link state machine
+        participant SM as gponmgr_link_state_machine.c
+    end
+    box rgb(252, 231, 243) Public API
+        participant API as gponmgr_telemetry.h
+    end
+    box rgb(204, 251, 241) Dispatcher
+        participant Telem as gponmgr_telemetry.c
+    end
+    box rgb(254, 243, 199) Backend
+        participant T2D as T2 daemon
+    end
 
     SM->>SM: gpon_sm_transition_LinkDown_to_LinkUp() OK
     SM->>API: raise_intf(XPON_TELEM_INTF_LINK_UP, "veip0")
@@ -287,13 +326,24 @@ sequenceDiagram
 ### 7.2 Alarm (RAISED / CLEARED)
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#FEF3C7','actorBorder':'#D97706','actorTextColor':'#78350F','actorLineColor':'#F59E0B','signalColor':'#92400E','signalTextColor':'#451A03','labelBoxBkgColor':'#FFFBEB','labelBoxBorderColor':'#F59E0B','labelTextColor':'#78350F','noteBkgColor':'#FFF7ED','noteBorderColor':'#EA580C','noteTextColor':'#7C2D12','activationBkgColor':'#FED7AA','activationBorderColor':'#EA580C'}}}%%
 sequenceDiagram
     autonumber
-    participant HAL as GPON HAL (JSON-HAL)
-    participant CB as gponmgr_dml_hal.c
-    participant Map as gponmgr_dml_hal_param.c
-    participant Telem as gponmgr_telemetry.c
-    participant T2 as T2 daemon
+    box rgb(224, 242, 254) HAL event
+        participant HAL as GPON HAL (JSON-HAL)
+    end
+    box rgb(219, 234, 254) Callback
+        participant CB as gponmgr_dml_hal.c
+    end
+    box rgb(220, 252, 231) Mapper
+        participant Map as gponmgr_dml_hal_param.c
+    end
+    box rgb(237, 233, 254) Telemetry
+        participant Telem as gponmgr_telemetry.c
+    end
+    box rgb(254, 226, 226) T2 backend
+        participant T2 as T2 daemon
+    end
 
     HAL->>CB: event PhysicalMedia.1.Alarm (LOS active)
     CB->>Map: Map_hal_dml_pm() [DML data lock held] → pm->Alarm.LOS = ACTIVE
@@ -308,12 +358,21 @@ sequenceDiagram
 ### 7.3 ONU State Change
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#EDE9FE','actorBorder':'#7C3AED','actorTextColor':'#4C1D95','actorLineColor':'#A78BFA','signalColor':'#5B21B6','signalTextColor':'#3B0764','labelBoxBkgColor':'#F5F3FF','labelBoxBorderColor':'#8B5CF6','labelTextColor':'#4C1D95','noteBkgColor':'#FAF5FF','noteBorderColor':'#9333EA','noteTextColor':'#581C87','activationBkgColor':'#DDD6FE','activationBorderColor':'#7C3AED'}}}%%
 sequenceDiagram
     autonumber
-    participant HAL as GPON HAL
-    participant CB as eventcb_PloamRegistrationState()
-    participant Telem as gponmgr_telemetry.c
-    participant T2 as T2 daemon
+    box rgb(224, 242, 254) HAL event
+        participant HAL as GPON HAL
+    end
+    box rgb(219, 234, 254) Callback
+        participant CB as eventcb_PloamRegistrationState()
+    end
+    box rgb(237, 233, 254) Telemetry
+        participant Telem as gponmgr_telemetry.c
+    end
+    box rgb(254, 226, 226) T2 backend
+        participant T2 as T2 daemon
+    end
 
     HAL->>CB: event Ploam.RegistrationState = O1 (event shadow O5)
     CB->>CB: Map_hal_dml_ploam() → DML O1
@@ -327,11 +386,18 @@ sequenceDiagram
 ### 7.4 Error Event (latched)
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#FEE2E2','actorBorder':'#DC2626','actorTextColor':'#7F1D1D','actorLineColor':'#F87171','signalColor':'#991B1B','signalTextColor':'#450A0A','labelBoxBkgColor':'#FEF2F2','labelBoxBorderColor':'#EF4444','labelTextColor':'#7F1D1D','noteBkgColor':'#FFF1F2','noteBorderColor':'#E11D48','noteTextColor':'#881337','activationBkgColor':'#FECACA','activationBorderColor':'#DC2626'}}}%%
 sequenceDiagram
     autonumber
-    participant SM as Link SM (500 ms loop)
-    participant Telem as gponmgr_telemetry.c
-    participant T2 as T2 daemon
+    box rgb(255, 237, 213) Link retry loop
+        participant SM as Link SM (500 ms loop)
+    end
+    box rgb(237, 233, 254) Telemetry latch
+        participant Telem as gponmgr_telemetry.c
+    end
+    box rgb(254, 226, 226) T2 backend
+        participant T2 as T2 daemon
+    end
 
     SM->>SM: WAN Manager publish fails (1st)
     SM->>Telem: raise_simple(XPON_TELEM_ERROR_RBUS_PUBLISH_FAILED)
@@ -345,6 +411,7 @@ sequenceDiagram
 ## 8. Threading Model
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#ECFDF5','primaryTextColor':'#134E4A','primaryBorderColor':'#0F766E','lineColor':'#0F766E','secondaryColor':'#E0F2FE','tertiaryColor':'#F5F3FF','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
 flowchart TB
     subgraph proc [GponManager process]
         MT(main thread<br/>ssp_main.c, DML init, controller init)
@@ -359,6 +426,19 @@ flowchart TB
     SMT -- raise_intf / raise_simple --> TELE
 
     TELE -- t2_event_s / t2_event_d --> T2(T2 daemon)
+
+    classDef main fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef hal fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    classDef getter fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
+    classDef sm fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef telemetry fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef daemon fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    class MT main;
+    class HEV hal;
+    class GET getter;
+    class SMT sm;
+    class TELE telemetry;
+    class T2 daemon;
 ```
 
 * Thread safety comes from the internal `pthread_mutex_t` in `g_state`. The T2 call is made **outside** this lock.
@@ -372,12 +452,19 @@ flowchart TB
 ### 9.1 Alarm Raised / Cleared
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','lineColor':'#475569','primaryColor':'#F8FAFC','primaryTextColor':'#0F172A','primaryBorderColor':'#64748B'}}}%%
 stateDiagram-v2
+    classDef inactive fill:#F1F5F9,stroke:#64748B,color:#0F172A,stroke-width:2px;
+    classDef active fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:3px;
+
     [*] --> Inactive: shadow seeded (no event)
     Inactive --> Active: HAL Alarm.X = Active<br/>XPON_ALARM_X "RAISED,PM=n"
     Active --> Inactive: HAL Alarm.X = Inactive<br/>XPON_ALARM_X "CLEARED,PM=n"
     Active --> Active: unchanged (no event)
     Inactive --> Inactive: unchanged (no event)
+
+    class Inactive inactive
+    class Active active
 ```
 
 The HAL owns the alarm state. The DML keeps the last value from any source (event or poll); the event shadow keeps the last *pushed* value; the telemetry module is **stateless** and forwards each edge between shadow and pushed value as one T2 event. Transitions come only from HAL alarm events.
@@ -385,12 +472,19 @@ The HAL owns the alarm state. The DML keeps the last value from any source (even
 ### 9.2 Failure Latch (STATS / PUBLISH / WRONG_PON_MODE)
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','lineColor':'#475569','primaryColor':'#F8FAFC','primaryTextColor':'#0F172A','primaryBorderColor':'#64748B'}}}%%
 stateDiagram-v2
+    classDef armed fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
+    classDef reported fill:#FFEDD5,stroke:#EA580C,color:#7C2D12,stroke-width:3px;
+
     [*] --> Armed
     Armed --> Reported: failure → raise event
     Reported --> Reported: failure (suppressed)
     Reported --> Armed: success / valid PON mode
     Armed --> Armed: success
+
+    class Armed armed
+    class Reported reported
 ```
 
 ---
