@@ -38,6 +38,19 @@ This document describes the T2 telemetry module of GPON Manager. It deliberately
 | 11 | OMCI coverage | The HAL exposes no OMCI state machine, only `Omci.{RxBaseLineMessages, RxExtendedMessages, MicErrors}` and the OMCI-provisioned VEIP `AdministrativeState`. Telemetry covers the admin state (`XPON_INTF_ADMIN_LOCK/UNLOCK`). `MicErrors` has no HAL event, so it isn't reported (decision 12). |
 | 12 | Event-only detection | ONU state, alarm and VEIP admin events are detected in the HAL push callbacks (`eventcb_*` in `gponmgr_dml_hal.c`), never in the shared `Map_hal_dml_*` mappers that also serve TR-181 polling. The callbacks compare the pushed value with an event-fed shadow (`g_evt_telem`), so a poll that sees a change first can't swallow the event. Data that is only polled (e.g. `Ploam.MicErrors` / `Omci.MicErrors`) has no telemetry. The only telemetry from the polling path is poll failures: `ERROR_STATS_COLLECTION_FAILED` and `SYSTEM_HAL_WRONG_PON_MODE` (polled `PonMode` rejected). |
 
+### 2.1 Cross-cutting Telemetry Behaviour
+
+The implementation-wide behaviour previously listed separately in acceptance criteria is part of this design:
+
+* T2 uses component `GponManager` and the `XPON_` marker prefix.
+* `ENABLE_FEATURE_TELEMETRY2_0` controls backend dispatch. Builds without the feature retain the API and log every event as `[T2] <PRIORITY> <marker> [value]`.
+* ONU, alarm and VEIP administrative events are edge-detected only in HAL push callbacks. Polling may update the data model, but it cannot raise or suppress a callback event.
+* Each event shadow is seeded from the current DML value on its first HAL push event. A restart therefore does not replay an already-active registration, alarm or administrative state.
+* `XPON_ERROR_STATS_COLLECTION_FAILED`, `XPON_ERROR_RBUS_PUBLISH_FAILED` and `XPON_SYSTEM_HAL_WRONG_PON_MODE` are latched until the corresponding success or valid PON mode re-arms them.
+* Events raised before telemetry initialisation or after cleanup are safely dropped.
+* Steady state does not generate telemetry, and periodic optical levels and counters remain TR-181 read paths rather than T2 events.
+* ONU transition ordering, vendor sub-state mapping and GPON/XGS-PON milestone matrices are specified in [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2.6.
+
 ---
 
 ## 3. Public API
