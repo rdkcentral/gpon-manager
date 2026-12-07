@@ -79,7 +79,7 @@ Mapping rules:
 
 ### 1.1 `Device.XPON` (BBF TR-181 2.21) — Supported Parameters
 
-Registered as an RBUS provider by `source/TR-181/rbus/tr181/gponmgr_xpon_tr181.c` (`GponMgrXponRbus_Init()`), which registers the complete BBF 2.21 `Device.XPON` tree. 89 of the 135 registered parameters are supported, as listed below. The other 46 return `RBUS_ERROR_INVALID_OPERATION`; see Appendix A. The *X_RDK_ONT Equivalent* column names the backing RDK parameter; the full mapping is in Appendix B.
+The `GponMgrXponRbus_Init()` wrapper in `source/TR-181/rbus/gponmgr_xpon_rbus.c` opens the RBUS handle, then `GponMgrXponTr181_Init()` in `source/TR-181/rbus/tr181/gponmgr_xpon_tr181.c` registers only the 89 supported BBF 2.21 `Device.XPON` parameters listed below. The 46 unsupported parameters are intentionally not registered and are listed in Appendix A. The *X_RDK_ONT Equivalent* column names the backing RDK parameter; the full mapping is in Appendix B.
 
 > **Data sources:** each description ends with **Source:**, which says where the value is read: *HAL* (`Device.X_RDK_ONT.*` through the JSON-HAL client, cached per table for `XPON_CACHE_TTL_SEC`, default 10 s), *Linux sysfs* (`/sys/class/net/<if>/statistics/*`, read on every get), the *JSON-HAL client connection state*, a *constant* in GPON Manager, or a value *computed by GPON Manager* from HAL data.
 
@@ -552,18 +552,18 @@ Read the `XPON_ONU_STATE_CHANGE` values in order (T2 `"use": "accumulate"`) and 
 
 ## Appendix A. Unsupported `Device.XPON` Parameters
 
-These 46 parameters are registered in `g_elements[]` (`gponmgr_xpon_tr181.c`) to keep the BBF tree complete, but neither the unified GPON HAL nor the Linux network stack provides a matching value. A get returns `RBUS_ERROR_INVALID_OPERATION` and logs `XPON: BBF TR-181 <name> not supported yet`. Writable ones reject a set the same way, and subscriptions are rejected. No telemetry is sent for them.
+These 46 parameters are intentionally not registered in `g_elements[]` (`gponmgr_xpon_tr181.c`) because neither the unified GPON HAL nor the Linux network stack provides a matching value. Their names remain documented here so unsupported BBF fields are explicit. No get, set, subscription, or telemetry path is exposed for them.
 
-> `Device.XPON.ONU.{i}.SoftwareImage.{i}` is registered as a table, but no rows are ever added because the HAL has no software-image inventory. Its parameters can't be reached at run time.
+> `Device.XPON.ONU.{i}.SoftwareImage.{i}` and its parameters are not registered because the HAL has no software-image inventory.
 
 ### A.1 ONU (4)
 
 | # | TR-181 Parameter | BBF Description | BBF Type | BBF Access | Behaviour |
 |---|---|---|---|---|---|
-| 1 | `Device.XPON.ONU.{i}.PowerCapability` | Describes the possible power states of the ONU regardless of its current administrative state. | `list<string>` | Read-Only | Get rejected |
-| 2 | `Device.XPON.ONU.{i}.PowerStatus` | Reports the current power status of the ONU. | string | Read-Only | Get rejected |
-| 3 | `Device.XPON.ONU.{i}.Version` | This attribute identifies the version of the ONU as defined by the vendor. | string | Read-Only | Get rejected |
-| 4 | `Device.XPON.ONU.{i}.EquipmentID` | This attribute may be used to identify the specific type of ONU. | string | Read-Only | Get rejected |
+| 1 | `Device.XPON.ONU.{i}.PowerCapability` | Describes the possible power states of the ONU regardless of its current administrative state. | `list<string>` | Read-Only | Not registered |
+| 2 | `Device.XPON.ONU.{i}.PowerStatus` | Reports the current power status of the ONU. | string | Read-Only | Not registered |
+| 3 | `Device.XPON.ONU.{i}.Version` | This attribute identifies the version of the ONU as defined by the vendor. | string | Read-Only | Not registered |
+| 4 | `Device.XPON.ONU.{i}.EquipmentID` | This attribute may be used to identify the specific type of ONU. | string | Read-Only | Not registered |
 
 > **Version / EquipmentID:** the BBF values come from the OMCI ONU-G / ONU2-G managed entities, which the unified GPON HAL schema (`hal_schema/gpon_wan_unify_hal_schema.json`) doesn't expose yet. They can be supported once the HAL schema is extended.
 
@@ -571,13 +571,13 @@ These 46 parameters are registered in `g_elements[]` (`gponmgr_xpon_tr181.c`) to
 
 | # | TR-181 Parameter | BBF Description | BBF Type | BBF Access | Behaviour |
 |---|---|---|---|---|---|
-| 5 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.Reset` | Set this to true to reset all this object's statistics counters to zero. | boolean | Read/Write | Get/Set rejected |
-| 6 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnicastPacketsSent` | The total number of packets requested for transmission which were not addressed to a multicast or broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Get rejected |
-| 7 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.MulticastPacketsSent` | The total number of packets that higher-level protocols requested for transmission and which were addressed to a multicast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Get rejected |
-| 8 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnicastPacketsReceived` | The total number of received packets, delivered by this layer to a higher layer, which were not addressed to a multicast or broadcast address at this layer. | StatsCounter64 | Read-Only | Get rejected |
-| 9 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BroadcastPacketsSent` | The total number of packets that higher-level protocols requested for transmission and which were addressed to a broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Get rejected |
-| 10 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BroadcastPacketsReceived` | The total number of received packets, delivered by this layer to a higher layer, which were addressed to a broadcast address at this layer. | StatsCounter64 | Read-Only | Get rejected |
-| 11 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnknownProtoPacketsReceived` | The total number of packets received via the interface which were discarded because of an unknown or unsupported protocol. | StatsCounter32 | Read-Only | Get rejected |
+| 5 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.Reset` | Set this to true to reset all this object's statistics counters to zero. | boolean | Read/Write | Not registered |
+| 6 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnicastPacketsSent` | The total number of packets requested for transmission which were not addressed to a multicast or broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Not registered |
+| 7 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.MulticastPacketsSent` | The total number of packets that higher-level protocols requested for transmission and which were addressed to a multicast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Not registered |
+| 8 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnicastPacketsReceived` | The total number of received packets, delivered by this layer to a higher layer, which were not addressed to a multicast or broadcast address at this layer. | StatsCounter64 | Read-Only | Not registered |
+| 9 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BroadcastPacketsSent` | The total number of packets that higher-level protocols requested for transmission and which were addressed to a broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Not registered |
+| 10 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BroadcastPacketsReceived` | The total number of received packets, delivered by this layer to a higher layer, which were addressed to a broadcast address at this layer. | StatsCounter64 | Read-Only | Not registered |
+| 11 | `Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnknownProtoPacketsReceived` | The total number of packets received via the interface which were discarded because of an unknown or unsupported protocol. | StatsCounter32 | Read-Only | Not registered |
 
 > **EthernetUNI.Stats:** the supported counters come from Linux sysfs (§1.1.1). The kernel has no unicast/broadcast split, no multicast-sent or unknown-protocol counter, and the counters can't be reset, so these 7 stay unsupported.
 
@@ -585,56 +585,56 @@ These 46 parameters are registered in `g_elements[]` (`gponmgr_xpon_tr181.c`) to
 
 | # | TR-181 Parameter | BBF Description | BBF Type | BBF Access | Behaviour |
 |---|---|---|---|---|---|
-| 12 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.ID` | The ID as assigned by the CPE to this SoftwareImage entry. | unsignedInt | Read-Only | Get rejected |
-| 13 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.Version` | A string identifying the software version. | string | Read-Only | Get rejected |
-| 14 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.IsCommitted` | This parameter indicates whether or not the associated software image is committed. | boolean | Read-Only | Get rejected |
-| 15 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.IsActive` | This parameter indicates whether the associated software image is active or inactive. | boolean | Read-Only | Get rejected |
-| 16 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.IsValid` | This parameter indicates whether the associated software image is valid or invalid. | boolean | Read-Only | Get rejected |
+| 12 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.ID` | The ID as assigned by the CPE to this SoftwareImage entry. | unsignedInt | Read-Only | Not registered |
+| 13 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.Version` | A string identifying the software version. | string | Read-Only | Not registered |
+| 14 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.IsCommitted` | This parameter indicates whether or not the associated software image is committed. | boolean | Read-Only | Not registered |
+| 15 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.IsActive` | This parameter indicates whether the associated software image is active or inactive. | boolean | Read-Only | Not registered |
+| 16 | `Device.XPON.ONU.{i}.SoftwareImage.{i}.IsValid` | This parameter indicates whether the associated software image is valid or invalid. | boolean | Read-Only | Not registered |
 
 ### A.4 ONU.ANI.Stats (15)
 
 | # | TR-181 Parameter | BBF Description | BBF Type | BBF Access | Behaviour |
 |---|---|---|---|---|---|
-| 17 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BytesSent` | The total number of bytes transmitted out of the interface, including framing characters. | StatsCounter64 | Read-Only | Get rejected |
-| 18 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BytesReceived` | The total number of bytes received on the interface, including framing characters. | StatsCounter64 | Read-Only | Get rejected |
-| 19 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.PacketsSent` | The total number of Ethernet frames transmitted out of the interface. | StatsCounter64 | Read-Only | Get rejected |
-| 20 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.PacketsReceived` | The total number of Ethernet frames received on the interface. | StatsCounter64 | Read-Only | Get rejected |
-| 21 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.ErrorsSent` | The total number of outbound Ethernet frames that could not be transmitted because of errors. | StatsCounter32 | Read-Only | Get rejected |
-| 22 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.ErrorsReceived` | The total number of inbound Ethernet frames that contained errors preventing them from being forwarded to the UNI(s). | StatsCounter32 | Read-Only | Get rejected |
-| 23 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.UnicastPacketsSent` | The total number of Ethernet frames requested for transmission which were not addressed to a multicast or broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Get rejected |
-| 24 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.UnicastPacketsReceived` | The total number of Ethernet frames, forwarded by this interface to the UNI(s), which were not addressed to a multicast or broadcast address at this layer. | StatsCounter64 | Read-Only | Get rejected |
-| 25 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.DiscardPacketsSent` | The total number of outbound Ethernet frames which were chosen to be discarded even though no errors had been detected to prevent their being transmitted. | StatsCounter32 | Read-Only | Get rejected |
-| 26 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.DiscardPacketsReceived` | The total number of inbound Ethernet frames which were chosen to be discarded even though no errors had been detected to prevent their being delivered. | StatsCounter32 | Read-Only | Get rejected |
-| 27 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.MulticastPacketsSent` | The total number of Ethernet frames requested for transmission and which were addressed to a multicast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Get rejected |
-| 28 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.MulticastPacketsReceived` | The total number of received Ethernet frames, forwarded by this interface to the UNI(s), which were addressed to a multicast address at this layer. | StatsCounter64 | Read-Only | Get rejected |
-| 29 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BroadcastPacketsSent` | The total number of Ethernet frames requested for transmission on the PON and which were addressed to a broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Get rejected |
-| 30 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BroadcastPacketsReceived` | The total number of received Ethernet frames, forwarded by this interface to the UNI(s), which were addressed to a broadcast address at this layer. | StatsCounter64 | Read-Only | Get rejected |
-| 31 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.UnknownProtoPacketsReceived` | The total number of Ethernet frames received via the interface which were discarded because of an unknown or unsupported protocol. | StatsCounter32 | Read-Only | Get rejected |
+| 17 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BytesSent` | The total number of bytes transmitted out of the interface, including framing characters. | StatsCounter64 | Read-Only | Not registered |
+| 18 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BytesReceived` | The total number of bytes received on the interface, including framing characters. | StatsCounter64 | Read-Only | Not registered |
+| 19 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.PacketsSent` | The total number of Ethernet frames transmitted out of the interface. | StatsCounter64 | Read-Only | Not registered |
+| 20 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.PacketsReceived` | The total number of Ethernet frames received on the interface. | StatsCounter64 | Read-Only | Not registered |
+| 21 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.ErrorsSent` | The total number of outbound Ethernet frames that could not be transmitted because of errors. | StatsCounter32 | Read-Only | Not registered |
+| 22 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.ErrorsReceived` | The total number of inbound Ethernet frames that contained errors preventing them from being forwarded to the UNI(s). | StatsCounter32 | Read-Only | Not registered |
+| 23 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.UnicastPacketsSent` | The total number of Ethernet frames requested for transmission which were not addressed to a multicast or broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Not registered |
+| 24 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.UnicastPacketsReceived` | The total number of Ethernet frames, forwarded by this interface to the UNI(s), which were not addressed to a multicast or broadcast address at this layer. | StatsCounter64 | Read-Only | Not registered |
+| 25 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.DiscardPacketsSent` | The total number of outbound Ethernet frames which were chosen to be discarded even though no errors had been detected to prevent their being transmitted. | StatsCounter32 | Read-Only | Not registered |
+| 26 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.DiscardPacketsReceived` | The total number of inbound Ethernet frames which were chosen to be discarded even though no errors had been detected to prevent their being delivered. | StatsCounter32 | Read-Only | Not registered |
+| 27 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.MulticastPacketsSent` | The total number of Ethernet frames requested for transmission and which were addressed to a multicast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Not registered |
+| 28 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.MulticastPacketsReceived` | The total number of received Ethernet frames, forwarded by this interface to the UNI(s), which were addressed to a multicast address at this layer. | StatsCounter64 | Read-Only | Not registered |
+| 29 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BroadcastPacketsSent` | The total number of Ethernet frames requested for transmission on the PON and which were addressed to a broadcast address at this layer, including those that were discarded or not sent. | StatsCounter64 | Read-Only | Not registered |
+| 30 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.BroadcastPacketsReceived` | The total number of received Ethernet frames, forwarded by this interface to the UNI(s), which were addressed to a broadcast address at this layer. | StatsCounter64 | Read-Only | Not registered |
+| 31 | `Device.XPON.ONU.{i}.ANI.{i}.Stats.UnknownProtoPacketsReceived` | The total number of Ethernet frames received via the interface which were discarded because of an unknown or unsupported protocol. | StatsCounter32 | Read-Only | Not registered |
 
 ### A.5 ONU.ANI.TC (6)
 
 | # | TR-181 Parameter | BBF Description | BBF Type | BBF Access | Behaviour |
 |---|---|---|---|---|---|
-| 32 | `Device.XPON.ONU.{i}.ANI.{i}.TC.Authentication.Password` | All ITU based PON standards specify authentication by PLOAM password or registration ID. | string | Read/Write | Get/Set rejected |
-| 33 | `Device.XPON.ONU.{i}.ANI.{i}.TC.Authentication.HexadecimalPassword` | If false, `Password` is in ASCII format. | boolean | Read/Write | Get/Set rejected |
-| 34 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.UnknownProfile` | ONU could not transmit because the specified burst profile was not known. | StatsCounter32 | Read-Only | Get rejected |
-| 35 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.KeyErrors` | XGEM key errors. XGEM frames discarded because of unknown or invalid encryption key. | StatsCounter32 | Read-Only | Get rejected |
-| 36 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.RangingTime` | Count of Ranging_Time PLOAM messages sent by OLT. | StatsCounter64 | Read-Only | Get rejected |
-| 37 | `Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.LODS` | Loss of downstream synchronization. *The HAL has no LODS alarm. `LOF` is not an equivalent, so it is not reused.* | boolean | Read-Only | Get rejected |
+| 32 | `Device.XPON.ONU.{i}.ANI.{i}.TC.Authentication.Password` | All ITU based PON standards specify authentication by PLOAM password or registration ID. | string | Read/Write | Not registered |
+| 33 | `Device.XPON.ONU.{i}.ANI.{i}.TC.Authentication.HexadecimalPassword` | If false, `Password` is in ASCII format. | boolean | Read/Write | Not registered |
+| 34 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.UnknownProfile` | ONU could not transmit because the specified burst profile was not known. | StatsCounter32 | Read-Only | Not registered |
+| 35 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.KeyErrors` | XGEM key errors. XGEM frames discarded because of unknown or invalid encryption key. | StatsCounter32 | Read-Only | Not registered |
+| 36 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.RangingTime` | Count of Ranging_Time PLOAM messages sent by OLT. | StatsCounter64 | Read-Only | Not registered |
+| 37 | `Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.LODS` | Loss of downstream synchronization. *The HAL has no LODS alarm. `LOF` is not an equivalent, so it is not reused.* | boolean | Read-Only | Not registered |
 
 ### A.6 ONU.PowerManagement (9)
 
 | # | TR-181 Parameter | BBF Description | BBF Type | BBF Access | Behaviour |
 |---|---|---|---|---|---|
-| 38 | `Device.XPON.ONU.{i}.PowerManagement.PowerReductionManagementCapability` | This parameter indicates the sleep mode capability of the PowerManagement. | `list<string>` | Read-Only | Get rejected |
-| 39 | `Device.XPON.ONU.{i}.PowerManagement.OLTSleepAllow` | This parameter indicates that the ONU is allowed, by the OLT, to apply the power reduction mode. | boolean | Read-Only | Get rejected |
-| 40 | `Device.XPON.ONU.{i}.PowerManagement.PowerReductionManagementStatus` | This parameter indicates the current power reduction management status of the ONU. | string | Read-Only | Get rejected |
-| 41 | `Device.XPON.ONU.{i}.PowerManagement.ITransInit` | Optical Network Unit (ONU) vendor's statement of the complete transceiver initialization time: the worst-case time required for the ONU to regain full functionality when leaving the asleep state (i.e., turning on both the receiver and the transmitter and acquiring synchronization to the downstream flow), measured in units of 125 µs frames. | unsignedInt | Read-Only | Get rejected |
-| 42 | `Device.XPON.ONU.{i}.PowerManagement.ITxInit` | This parameter is the Optical Network Unit (ONU) vendor's statement of the transmitter initialization time: the time required for the ONU to regain full functionality when leaving the listen state (i.e., turning on the transmitter), measured in units of 125 µs frames. | unsignedInt | Read-Only | Get rejected |
-| 43 | `Device.XPON.ONU.{i}.PowerManagement.MaxSleepInterval` | The Isleep/Ilowpower attribute specifies the maximum time the ONU spends in its asleep, listen, or low-power states, as a count of 125 µs frames. | unsignedInt | Read-Only | Get rejected |
-| 44 | `Device.XPON.ONU.{i}.PowerManagement.MinAwareInterval` | The Iaware attribute specifies the time the ONU spends in its aware state, as a count of 125 µs frames, before it re-enters asleep or listen states. | unsignedInt | Read-Only | Get rejected |
-| 45 | `Device.XPON.ONU.{i}.PowerManagement.MinActiveHeldInterval` | The Ihold attribute specifies the minimum time during which the ONU remains in the active held state, as a count of 125 µs frames. | unsignedInt | Read-Only | Get rejected |
-| 46 | `Device.XPON.ONU.{i}.PowerManagement.MaxSleepIntervalExtension` | This parameter designates maximum sleep interval values for doze mode and cyclic sleep mode separately. | unsignedLong | Read-Only | Get rejected |
+| 38 | `Device.XPON.ONU.{i}.PowerManagement.PowerReductionManagementCapability` | This parameter indicates the sleep mode capability of the PowerManagement. | `list<string>` | Read-Only | Not registered |
+| 39 | `Device.XPON.ONU.{i}.PowerManagement.OLTSleepAllow` | This parameter indicates that the ONU is allowed, by the OLT, to apply the power reduction mode. | boolean | Read-Only | Not registered |
+| 40 | `Device.XPON.ONU.{i}.PowerManagement.PowerReductionManagementStatus` | This parameter indicates the current power reduction management status of the ONU. | string | Read-Only | Not registered |
+| 41 | `Device.XPON.ONU.{i}.PowerManagement.ITransInit` | Optical Network Unit (ONU) vendor's statement of the complete transceiver initialization time: the worst-case time required for the ONU to regain full functionality when leaving the asleep state (i.e., turning on both the receiver and the transmitter and acquiring synchronization to the downstream flow), measured in units of 125 µs frames. | unsignedInt | Read-Only | Not registered |
+| 42 | `Device.XPON.ONU.{i}.PowerManagement.ITxInit` | This parameter is the Optical Network Unit (ONU) vendor's statement of the transmitter initialization time: the time required for the ONU to regain full functionality when leaving the listen state (i.e., turning on the transmitter), measured in units of 125 µs frames. | unsignedInt | Read-Only | Not registered |
+| 43 | `Device.XPON.ONU.{i}.PowerManagement.MaxSleepInterval` | The Isleep/Ilowpower attribute specifies the maximum time the ONU spends in its asleep, listen, or low-power states, as a count of 125 µs frames. | unsignedInt | Read-Only | Not registered |
+| 44 | `Device.XPON.ONU.{i}.PowerManagement.MinAwareInterval` | The Iaware attribute specifies the time the ONU spends in its aware state, as a count of 125 µs frames, before it re-enters asleep or listen states. | unsignedInt | Read-Only | Not registered |
+| 45 | `Device.XPON.ONU.{i}.PowerManagement.MinActiveHeldInterval` | The Ihold attribute specifies the minimum time during which the ONU remains in the active held state, as a count of 125 µs frames. | unsignedInt | Read-Only | Not registered |
+| 46 | `Device.XPON.ONU.{i}.PowerManagement.MaxSleepIntervalExtension` | This parameter designates maximum sleep interval values for doze mode and cyclic sleep mode separately. | unsignedLong | Read-Only | Not registered |
 
 ## Appendix B. `Device.XPON` ↔ `Device.X_RDK_ONT` Mapping
 

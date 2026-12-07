@@ -120,7 +120,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 
 5. GPON Manager MUST implement the supported BBF TR-181 `Device.XPON` data model and the RDK optical module name and hardware version criteria identified in this document.
 
-5.1. GPON Manager MUST register the complete BBF TR-181 2.21 `Device.XPON` tree as an RBUS data provider (`GponManager.XPON`) at start-up.  
+5.1. GPON Manager MUST register the supported BBF TR-181 2.21 `Device.XPON` parameters as an RBUS data provider (`GponManager.XPON`) at start-up. Unsupported parameters MUST NOT be registered and MUST remain listed in the TR-181 reference.  
 5.1.1. Registration failure MUST NOT stop GPON Manager, and `XPON_ERROR_RBUS_REGISTER_FAILED` MUST be raised.
 
 5.2. GPON Manager MUST read the vendor HAL through the JSON-HAL client and cache each HAL table for at most `XPON_CACHE_TTL_SEC` (default 10 s).  

@@ -458,7 +458,7 @@ T2 report profiles must list the `XPON_*` markers (component `GponManager`, `"us
 * The HAL exposes no OMCI state machine or OMCI link-state event, so OMCI session up/down can't be reported; only VEIP admin state is covered.
 * `XPON_ONU_STATE_CHANGE` is valued (`t2_event_s`), so T2 profiles should use `"use": "absolute"` (last transition) or `"accumulate"` (transition history), not `"count"`.
 * EPON's `FACTORY_RESET`, `ONU_RESET`, `EVENT_QUEUE_FULL` and `PSM_ACCESS_FAILED` have no GPON equivalent (no such operations, queue or PSM use).
-* Telemetry for `Device.XPON` parameters that are registered but unsupported isn't applicable; see [08 Appendix A](08_TR181_Telemetry_Reference.md#appendix-a-unsupported-devicexpon-parameters).
+* Telemetry for unsupported `Device.XPON` parameters isn't applicable because those parameters are not registered; see [08 Appendix A](08_TR181_Telemetry_Reference.md#appendix-a-unsupported-devicexpon-parameters).
 
 ---
 

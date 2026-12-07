@@ -194,4 +194,4 @@ BBF allows these values; they are listed so that nobody mistakes them for HAL da
 
 ## 5. Not Supported
 
-The 46 parameters that GPON Manager registers but cannot fill are listed in Appendix A of [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md). Appendix B.2 summarizes the required HAL source gaps, including values already available from Broadcom and values requiring new vendor work.
+The 46 unsupported parameters that GPON Manager intentionally does not register are listed in Appendix A of [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md). Appendix B.2 summarizes the required HAL source gaps, including values already available from Broadcom and values requiring new vendor work.

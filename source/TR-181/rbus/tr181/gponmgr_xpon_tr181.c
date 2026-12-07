@@ -1,3 +1,22 @@
+/*
+ * If not stated otherwise in this file or this component's LICENSE file the
+ * following copyright and licenses apply:
+ *
+ * Copyright 2025 RDK Management
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * @file gponmgr_xpon_tr181.c
  * @brief BBF TR-181 Device.XPON RBUS provider backed by GPON_DML_DATA.
@@ -56,7 +75,6 @@ static uint32_t g_veipRows[GPON_DATA_MAX_VEIP];                 /* Registered Et
 static const char *const g_ifStates[] = {"Up", "Down", "Unknown", "Dormant", "NotPresent", "LowerLayerDown", "Error"};
 
 static rbusError_t xpon_base_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
-static rbusError_t xpon_unsupported_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
 static rbusError_t xpon_onu_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
 static rbusError_t xpon_veip_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
 static rbusError_t xpon_uni_stats_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
@@ -70,16 +88,23 @@ static rbusError_t xpon_gem_get_handler(rbusHandle_t handle, rbusProperty_t prop
 static rbusError_t xpon_threshold_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
 static rbusError_t xpon_alarm_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
 static rbusError_t xpon_transceiver_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options);
-static rbusError_t xpon_unsupported_set_handler(rbusHandle_t handle, rbusProperty_t property, rbusSetHandlerOptions_t *options);
 static rbusError_t xpon_readonly_set_handler(rbusHandle_t handle, rbusProperty_t property, rbusSetHandlerOptions_t *options);
 static rbusError_t xpon_subscribe(rbusHandle_t handle, rbusEventSubAction_t action, const char *name, rbusFilter_t filter, int32_t interval, bool *autoPublish);
-static rbusError_t xpon_unsupported_subscribe(rbusHandle_t handle, rbusEventSubAction_t action, const char *name, rbusFilter_t filter, int32_t interval, bool *autoPublish);
 
-/* Full BBF 2.21 Device.XPON tree; unsupported entries use the xpon_unsupported_* handlers. */
 static rbusDataElement_t g_elements[] = {
+    /*
+     * BBF TR-181 Issue 2 Amendment 21: supported Device.XPON elements only.
+     * Unsupported and not registered (full list in
+     * docs/08_TR181_Telemetry_Reference.md Appendix A):
+     * - ONU Version/EquipmentID/PowerCapability/PowerStatus
+     * - ONU.SoftwareImage.*
+     * - ONU.EthernetUNI.Stats unsupported counters and Reset
+     * - ONU.ANI.Stats.*
+     * - ONU.ANI.TC.Authentication.*, PM unknown counters, Alarms.LODS
+     * - ONU.PowerManagement.*
+     */
     {"Device.XPON.ONU.{i}.", RBUS_ELEMENT_TYPE_TABLE, {NULL, NULL, NULL, NULL, NULL, NULL}},
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.", RBUS_ELEMENT_TYPE_TABLE, {NULL, NULL, NULL, NULL, NULL, NULL}},
-    {"Device.XPON.ONU.{i}.SoftwareImage.{i}.", RBUS_ELEMENT_TYPE_TABLE, {NULL, NULL, NULL, NULL, NULL, NULL}}, /* Not supported yet: HAL software-image inventory is unavailable; no rows are registered. */
     {"Device.XPON.ONU.{i}.ANI.{i}.", RBUS_ELEMENT_TYPE_TABLE, {NULL, NULL, NULL, NULL, NULL, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.", RBUS_ELEMENT_TYPE_TABLE, {NULL, NULL, NULL, NULL, NULL, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.", RBUS_ELEMENT_TYPE_TABLE, {NULL, NULL, NULL, NULL, NULL, NULL}},
@@ -87,11 +112,7 @@ static rbusDataElement_t g_elements[] = {
     {"Device.XPON.ONUNumberOfEntries", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_base_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
 
     {"Device.XPON.ONU.{i}.Enable", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_onu_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only here (BBF R/W): true while the JSON-HAL client is connected. */
-    {"Device.XPON.ONU.{i}.PowerCapability", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerStatus", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
     {"Device.XPON.ONU.{i}.Name", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_onu_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* CPE-assigned constant "ONU<i>". */
-    {"Device.XPON.ONU.{i}.Version", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.EquipmentID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
     {"Device.XPON.ONU.{i}.SoftwareImageNumberOfEntries", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_base_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.EthernetUNINumberOfEntries", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_base_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANINumberOfEntries", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_base_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
@@ -108,28 +129,16 @@ static rbusDataElement_t g_elements[] = {
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.InterdomainID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.InterdomainName", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_veip_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
 
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.Reset", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, xpon_unsupported_set_handler, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BytesSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/tx_bytes. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BytesReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/rx_bytes. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.PacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/tx_packets. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.PacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/rx_packets. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.ErrorsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/tx_errors. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.ErrorsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/rx_errors. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnicastPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.DiscardPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/tx_dropped. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.DiscardPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/rx_dropped. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.MulticastPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnicastPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
     {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.MulticastPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_uni_stats_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Linux sysfs /sys/class/net/<InterfaceName>/statistics/multicast. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BroadcastPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.BroadcastPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.EthernetUNI.{i}.Stats.UnknownProtoPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 
-    {"Device.XPON.ONU.{i}.SoftwareImage.{i}.ID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.SoftwareImage.{i}.Version", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.SoftwareImage.{i}.IsCommitted", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.SoftwareImage.{i}.IsActive", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.SoftwareImage.{i}.IsValid", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 
     {"Device.XPON.ONU.{i}.ANI.{i}.Enable", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, xpon_readonly_set_handler, NULL, NULL, xpon_subscribe, NULL}}, /* Read-only (BBF R/W): writing would switch the PON link off. Get needs WAN_MANAGER_UNIFICATION_ENABLED. */
     {"Device.XPON.ONU.{i}.ANI.{i}.Status", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
@@ -140,29 +149,12 @@ static rbusDataElement_t g_elements[] = {
     {"Device.XPON.ONU.{i}.ANI.{i}.TransceiverNumberOfEntries", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.SFPReferenceList", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ani_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Always empty: Device.SFPs.SFPCage is not implemented on this platform. */
 
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.BytesSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.BytesReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.PacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.PacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.ErrorsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.ErrorsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.UnicastPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.UnicastPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.DiscardPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.DiscardPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.MulticastPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.MulticastPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.BroadcastPacketsSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.BroadcastPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.Stats.UnknownProtoPacketsReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.ONUActivation.ONUState", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_activation_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.ONUActivation.VendorID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_activation_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.ONUActivation.SerialNumber", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_activation_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.ONUActivation.ONUID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_activation_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
 
-    {"Device.XPON.ONU.{i}.ANI.{i}.TC.Authentication.Password", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, xpon_unsupported_set_handler, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.ANI.{i}.TC.Authentication.HexadecimalPassword", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, xpon_unsupported_set_handler, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.CorrectedFECBytes", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gtc_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.CorrectedFECCodewords", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gtc_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
@@ -170,16 +162,13 @@ static rbusDataElement_t g_elements[] = {
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.TotalFECCodewords", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gtc_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.PSBdHECErrorCount", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gtc_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.HeaderHECErrorCount", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gtc_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.UnknownProfile", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FramesSent", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gem_totals_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Sum of HAL Gem.{i}.TransmittedFrames. */
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FramesReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gem_totals_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}}, /* Sum of HAL Gem.{i}.ReceivedFrames. */
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FrameHeaderHECErrors", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_gtc_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.KeyErrors", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.MICErrors", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ploam_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.DownstreamMessageCount", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ploam_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.RangingTime", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.UpstreamMessageCount", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_ploam_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
 
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.PM.OMCI.BaselineMessagesReceived", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_omci_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
@@ -211,7 +200,6 @@ static rbusDataElement_t g_elements[] = {
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.MIS", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_alarm_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.PEE", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_alarm_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.RDI", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_alarm_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
-    {"Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.LODS", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no HAL LODS alarm (LOF is not equivalent). */
     {"Device.XPON.ONU.{i}.ANI.{i}.TC.Alarms.ROGUE", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_alarm_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
 
     {"Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.ID", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_transceiver_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
@@ -229,15 +217,6 @@ static rbusDataElement_t g_elements[] = {
     {"Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.Bias", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_transceiver_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
     {"Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.Temperature", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_transceiver_get_handler, NULL, NULL, NULL, xpon_subscribe, NULL}},
 
-    {"Device.XPON.ONU.{i}.PowerManagement.PowerReductionManagementCapability", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.OLTSleepAllow", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.PowerReductionManagementStatus", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.ITransInit", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.ITxInit", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.MaxSleepInterval", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.MinAwareInterval", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.MinActiveHeldInterval", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
-    {"Device.XPON.ONU.{i}.PowerManagement.MaxSleepIntervalExtension", RBUS_ELEMENT_TYPE_PROPERTY, {xpon_unsupported_get_handler, NULL, NULL, NULL, xpon_unsupported_subscribe, NULL}}, /* Not supported yet: no equivalent unified HAL field. */
 };
 
 
@@ -1443,21 +1422,6 @@ static rbusError_t xpon_uni_stats_get_handler(rbusHandle_t handle, rbusProperty_
     return RBUS_ERROR_SUCCESS;
 }
 
-/**
- * @brief Get handler for registered BBF parameters with no HAL source.
- * @param handle   RBUS handle (unused).
- * @param property Property being read; never set.
- * @param options  Get options (unused).
- * @return Always RBUS_ERROR_INVALID_OPERATION.
- */
-static rbusError_t xpon_unsupported_get_handler(rbusHandle_t handle, rbusProperty_t property, rbusGetHandlerOptions_t *options)
-{
-    (void)handle;
-    (void)options;
-    CcspTraceWarning(("XPON: %s not supported yet (no HAL field)\n", rbusProperty_GetName(property)));
-    return RBUS_ERROR_INVALID_OPERATION;
-}
-
 /* ---------------------------------------------------------------------- *
  * Set handlers                                                            *
  * ---------------------------------------------------------------------- */
@@ -1476,21 +1440,6 @@ static rbusError_t xpon_readonly_set_handler(rbusHandle_t handle, rbusProperty_t
     (void)options;
     CcspTraceWarning(("XPON: %s is read-only\n", rbusProperty_GetName(property)));
     return RBUS_ERROR_NOT_WRITABLE;
-}
-
-/**
- * @brief Set handler for writable BBF parameters with no HAL target.
- * @param handle   RBUS handle (unused).
- * @param property Property with the new value (ignored).
- * @param options  Set options (unused).
- * @return Always RBUS_ERROR_INVALID_OPERATION.
- */
-static rbusError_t xpon_unsupported_set_handler(rbusHandle_t handle, rbusProperty_t property, rbusSetHandlerOptions_t *options)
-{
-    (void)handle;
-    (void)options;
-    CcspTraceWarning(("XPON: %s not writable yet (no HAL field)\n", rbusProperty_GetName(property)));
-    return RBUS_ERROR_INVALID_OPERATION;
 }
 
 /* ---------------------------------------------------------------------- *
@@ -1515,28 +1464,6 @@ static rbusError_t xpon_subscribe(rbusHandle_t handle, rbusEventSubAction_t acti
         return RBUS_ERROR_INVALID_INPUT;
     *autoPublish = true;
     return RBUS_ERROR_SUCCESS;
-}
-
-/**
- * @brief Subscription handler for unsupported parameters.
- * @param handle           RBUS handle (unused).
- * @param action           Subscribe or unsubscribe.
- * @param name             Parameter name, used for logging.
- * @param filter           Event filter (unused).
- * @param interval         Interval (unused).
- * @param[out] autoPublish Set to false.
- * @return RBUS_ERROR_SUCCESS for unsubscribe; RBUS_ERROR_INVALID_OPERATION for subscribe.
- */
-static rbusError_t xpon_unsupported_subscribe(rbusHandle_t handle, rbusEventSubAction_t action,
-                                             const char *name, rbusFilter_t filter, int32_t interval, bool *autoPublish)
-{
-    (void)handle; (void)filter; (void)interval;
-    if (autoPublish)
-        *autoPublish = false;
-    if (action == RBUS_EVENT_ACTION_UNSUBSCRIBE)
-        return RBUS_ERROR_SUCCESS;
-    CcspTraceWarning(("XPON: events for %s not supported yet\n", name));
-    return RBUS_ERROR_INVALID_OPERATION;
 }
 
 /* ---------------------------------------------------------------------- *
