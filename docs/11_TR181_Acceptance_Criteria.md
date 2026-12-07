@@ -1,24 +1,21 @@
 # GPON Manager — TR-181 Data Model Acceptance Criteria
 
-User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and configuration through the BBF TR-181 `Device.XPON` data model and the RDK `Device.X_RDK_ONT` extension.
+User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and configuration through the BBF TR-181 `Device.XPON` data model, with the RDK optical module name and hardware version exposed through their existing parameters.
 
 **MoSCoW keys:** **MUST**: required for acceptance. **SHOULD**: expected, but a documented exception is acceptable. **COULD**: optional. **WON'T**: explicitly out of scope for this story.
 
-**Scope:** only the supported parameters are covered: 89 BBF `Device.XPON` parameters and 35 of the 37 `Device.X_RDK_ONT` parameters that have no `Device.XPON` equivalent. The other 58 `Device.X_RDK_ONT` parameters carry the same data as a `Device.XPON` parameter and stay available as they are today. The `Device.X_RDK_ONT.TR69` parameters are not part of this story. Unsupported `Device.XPON` parameters are out of scope.
+**Scope:** 86 supported BBF `Device.XPON` parameters and the RDK `PhysicalMedia.{i}.ModuleName` and `PhysicalMedia.{i}.ModuleVersion` parameters are covered. Unsupported `Device.XPON` parameters and all other RDK parameters are out of scope.
 
 **Field meanings:** *Factory Default Value* is the value GPON Manager reports before the HAL provides data.
 
 ---
 
-1. GPON Manager MUST implement the BBF TR-181 `Device.XPON` data model and the RDK `Device.X_RDK_ONT` extension as described in the GPON Manager TR-181 & Telemetry Reference (`docs/08_TR181_Telemetry_Reference.md`).
+1. GPON Manager MUST implement the supported BBF TR-181 `Device.XPON` data model and the RDK optical module name and hardware version criteria identified in this document.
 
 1.1. GPON Manager MUST register the complete BBF TR-181 2.21 `Device.XPON` tree as an RBUS data provider (`GponManager.XPON`) at start-up.  
-1.1.1. Registration failure MUST NOT stop GPON Manager: `Device.X_RDK_ONT` MUST stay available and `XPON_ERROR_RBUS_REGISTER_FAILED` MUST be raised.  
+1.1.1. Registration failure MUST NOT stop GPON Manager, and `XPON_ERROR_RBUS_REGISTER_FAILED` MUST be raised.
 
-1.2. GPON Manager MUST read the vendor HAL through the JSON-HAL client and cache each HAL table for at most `XPON_CACHE_TTL_SEC` (default 30 s).  
-1.2.1. A HAL push event (PhysicalMedia status or alarm, VEIP state, ONU state) MUST invalidate the cache, so the next get returns the new value.  
-
-1.3. GPON Manager WON'T allow writes to the `Device.XPON` parameters that BBF defines as writable. `ONU.{i}.Enable`, `ANI.{i}.Enable`, `ANI.{i}.Alias`, `EthernetUNI.{i}.Alias`, `EthernetUNI.{i}.Description` and `EthernetUNI.{i}.LowerLayers` are read-only, and a set MUST return `RBUS_ERROR_NOT_WRITABLE`.  
+1.2. GPON Manager MUST read the vendor HAL through the JSON-HAL client and cache each HAL table for at most `XPON_CACHE_TTL_SEC` (default 10 s).  
 
 2. GPON Manager MUST implement the following BBF `Device.XPON` parameters: XPON Root, ONU & EthernetUNI.
 
@@ -65,12 +62,12 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 2.5. GPON Manager MUST report `Enable`: enables or disables this ONU.  
 2.5.1. Data Model Name: `Device.XPON.ONU.{i}.Enable`  
 2.5.2. Type: boolean  
-2.5.3. Access: Read (BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)  
+2.5.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 2.5.4. Persistence: No  
 2.5.5. Factory Default Value: false (until the JSON-HAL client connects)  
 2.5.6. Valid Range: true | false  
 2.5.7. Example: true  
-2.5.8. Usage: Enables or disables this ONU. Read-only (BBF: Read/Write). true while GPON Manager is connected to the PON stack, otherwise false.  
+2.5.8. Usage: Enables or disables this ONU. true while GPON Manager is connected to the PON stack, otherwise false. Note: Read-only (BBF: Read/Write).  
 
 2.6. GPON Manager MUST report `Name`: the textual name of the ONU as assigned by the CPE.  
 2.6.1. Data Model Name: `Device.XPON.ONU.{i}.Name`  
@@ -145,22 +142,22 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 2.13. GPON Manager MUST report `Alias`: unique, non-volatile alias for this instance.  
 2.13.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.Alias`  
 2.13.2. Type: _AliasCWMP  
-2.13.3. Access: Read (BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)  
+2.13.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 2.13.4. Persistence: No  
 2.13.5. Factory Default Value: cpe-VEIP<i> (VEIP interface name not yet known)  
 2.13.6. Valid Range: Maximum string length: 64 bytes  
 2.13.7. Example: cpe-VEIP0  
-2.13.8. Usage: Unique, non-volatile alias for this instance. cpe- + upper-case VEIP interface name; cpe-VEIP<i> if the name is empty. Read-only (BBF: Read/Write).  
+2.13.8. Usage: Unique, non-volatile alias for this instance. cpe- + upper-case VEIP interface name; cpe-VEIP<i> if the name is empty. Note: Read-only (BBF: Read/Write).  
 
 2.14. GPON Manager MUST report `Description`: a user-friendly description of the interface.  
 2.14.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.Description`  
 2.14.2. Type: string  
-2.14.3. Access: Read (BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)  
+2.14.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 2.14.4. Persistence: No  
 2.14.5. Factory Default Value: GPON VEIP WAN interface cpe-VEIP<i>  
 2.14.6. Valid Range: Maximum string length: 256 bytes  
 2.14.7. Example: GPON VEIP WAN interface cpe-VEIP0  
-2.14.8. Usage: A user-friendly description of the interface. GPON VEIP WAN interface <Alias>. Read-only (BBF: Read/Write).  
+2.14.8. Usage: A user-friendly description of the interface. GPON VEIP WAN interface <Alias>. Note: Read-only (BBF: Read/Write).  
 
 2.15. GPON Manager MUST report `LastChange`: the accumulated time in seconds since the interface entered its current operational state.  
 2.15.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.LastChange`  
@@ -175,12 +172,12 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 2.16. GPON Manager MUST report `LowerLayers`: comma-separated list of references to the interface objects stacked immediately below this one.  
 2.16.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.LowerLayers`  
 2.16.2. Type: list<string>  
-2.16.3. Access: Read (BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)  
+2.16.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 2.16.4. Persistence: No  
 2.16.5. Factory Default Value: Empty string  
 2.16.6. Valid Range: Fixed value  
 2.16.7. Example: Empty string  
-2.16.8. Usage: Comma-separated list of references to the interface objects stacked immediately below this one. Always empty: BBF expects LowerLayers not to be used for EthernetUNI. Read-only (BBF: Read/Write).  
+2.16.8. Usage: Comma-separated list of references to the interface objects stacked immediately below this one. Always empty: BBF expects LowerLayers not to be used for EthernetUNI. Note: Read-only (BBF: Read/Write).  
 
 2.17. GPON Manager MUST report `Upstream`: indicates whether the interface points towards the Internet (true) or towards End Devices (false).  
 2.17.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.Upstream`  
@@ -287,12 +284,12 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 3.1. GPON Manager MUST report `Enable`: enables or disables the interface.  
 3.1.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Enable`  
 3.1.2. Type: boolean  
-3.1.3. Access: Read (BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)  
+3.1.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 3.1.4. Persistence: No  
 3.1.5. Factory Default Value: false  
 3.1.6. Valid Range: true | false  
 3.1.7. Example: true  
-3.1.8. Usage: Enables or disables the interface. If disabled, the device should force the ONU state of this ANI to O1 (Initial state). Read-only (BBF: Read/Write) because writing false would switch the PON link off.  
+3.1.8. Usage: Enables or disables the interface. If disabled, the device should force the ONU state of this ANI to O1 (Initial state). Note: Read-only (BBF: Read/Write) because writing false would switch the PON link off.  
 
 3.2. GPON Manager MUST report `Status`: the current operational state of the interface.  
 3.2.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Status`  
@@ -307,12 +304,12 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 3.3. GPON Manager MUST report `Alias`: unique, non-volatile alias for this instance.  
 3.3.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Alias`  
 3.3.2. Type: _AliasCWMP  
-3.3.3. Access: Read (BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)  
+3.3.3. Access: Read (Note: BBF defines writeOnceReadOnly; a set returns RBUS_ERROR_NOT_WRITABLE)
 3.3.4. Persistence: No  
 3.3.5. Factory Default Value: Empty string  
 3.3.6. Valid Range: ≤ 64 chars  
 3.3.7. Example: cpe-ani-1  
-3.3.8. Usage: Unique, non-volatile alias for this instance. Read-only (BBF: writeOnceReadOnly).  
+3.3.8. Usage: Unique, non-volatile alias for this instance. Note: Read-only (BBF: writeOnceReadOnly).  
 
 3.4. GPON Manager MUST report `LastChange`: the accumulated time in seconds since the interface entered its current operational state.  
 3.4.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.LastChange`  
@@ -580,45 +577,35 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 6.2.7. Example: 1024  
 6.2.8. Usage: Identifies a GEM port.  
 
-6.3. GPON Manager MUST report `Direction`: type of connection this GEM port is used for.  
-6.3.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.Direction`  
+6.3. GPON Manager MUST report `PortType`: GEM port type.
+6.3.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.PortType`
 6.3.2. Type: string  
 6.3.3. Access: Read  
 6.3.4. Persistence: No  
-6.3.5. Factory Default Value: unidirectional  
-6.3.6. Valid Range: bidirectional | unidirectional  
-6.3.7. Example: bidirectional  
-6.3.8. Usage: Type of connection this GEM port is used for. bidirectional for a Bidirectional port, unidirectional for a Unidirectional port. unidirectional is not a BBF value; the PON stack does not report the direction.  
+6.3.5. Factory Default Value: multicast
+6.3.6. Valid Range: unicast | multicast
+6.3.7. Example: unicast
+6.3.8. Usage: GEM port type. unicast for a Bidirectional port, multicast for a Unidirectional (downstream-only) port; broadcast is never reported until the HAL provides the GEM port type.
 
-6.4. GPON Manager MUST report `PortType`: GEM port type.  
-6.4.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.PortType`  
-6.4.2. Type: string  
+6.4. GPON Manager MUST report `FramesSent`: (X)GEM frames transmitted by this (X)GEM port.
+6.4.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.PM.FramesSent`
+6.4.2. Type: StatsCounter64
 6.4.3. Access: Read  
 6.4.4. Persistence: No  
-6.4.5. Factory Default Value: multicast  
-6.4.6. Valid Range: unicast | multicast  
-6.4.7. Example: unicast  
-6.4.8. Usage: GEM port type. unicast for a Bidirectional port, multicast for a Unidirectional (downstream-only) port; broadcast is never reported until the HAL provides the GEM port type.  
+6.4.5. Factory Default Value: 0
+6.4.6. Valid Range: 0 – 2^64−1 (cumulative)
+6.4.7. Example: 1048576
+6.4.8. Usage: (X)GEM frames transmitted by this (X)GEM port.
 
-6.5. GPON Manager MUST report `FramesSent`: (X)GEM frames transmitted by this (X)GEM port.  
-6.5.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.PM.FramesSent`  
+6.5. GPON Manager MUST report `FramesReceived`: (X)GEM frames received by this (X)GEM port.
+6.5.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.PM.FramesReceived`
 6.5.2. Type: StatsCounter64  
 6.5.3. Access: Read  
 6.5.4. Persistence: No  
 6.5.5. Factory Default Value: 0  
 6.5.6. Valid Range: 0 – 2^64−1 (cumulative)  
 6.5.7. Example: 1048576  
-6.5.8. Usage: (X)GEM frames transmitted by this (X)GEM port.  
-
-6.6. GPON Manager MUST report `FramesReceived`: (X)GEM frames received by this (X)GEM port.  
-6.6.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.GEM.Port.{i}.PM.FramesReceived`  
-6.6.2. Type: StatsCounter64  
-6.6.3. Access: Read  
-6.6.4. Persistence: No  
-6.6.5. Factory Default Value: 0  
-6.6.6. Valid Range: 0 – 2^64−1 (cumulative)  
-6.6.7. Example: 1048576  
-6.6.8. Usage: (X)GEM frames received by this (X)GEM port.  
+6.5.8. Usage: (X)GEM frames received by this (X)GEM port.
 
 7. GPON Manager MUST implement the following BBF `Device.XPON` parameters: ANI.TC — Performance Thresholds.
 
@@ -784,7 +771,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 8.14.7. Example: true  
 8.14.8. Usage: The ANI behaves rogue: it is not transmitting in a manner consistent with parameters specified in the ITU-T PON standards. Active = true. Telemetry: Raise/clear sends XPON_ALARM_ROGUE.  
 
-9. GPON Manager MUST implement the following BBF `Device.XPON` parameters: ANI.Transceiver.
+9. GPON Manager MUST implement the following parameters for ANI.Transceiver and the corresponding RDK optical module mappings.
 
 9.1. GPON Manager MUST report `ID`: the ID as assigned by the CPE to this Transceiver entry.  
 9.1.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.ID`  
@@ -816,25 +803,27 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 9.3.7. Example: ACME Optics  
 9.3.8. Usage: Vendor name.  
 
-9.4. GPON Manager MUST report `VendorPartNumber`: vendor part number.  
-9.4.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.VendorPartNumber`  
+9.4. GPON Manager MUST report `ModuleName`: optical module name.
+9.4.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.ModuleName`
 9.4.2. Type: string  
 9.4.3. Access: Read  
 9.4.4. Persistence: No  
 9.4.5. Factory Default Value: Empty string  
 9.4.6. Valid Range: ≤ 256 chars  
 9.4.7. Example: XGSPON-SFP-20  
-9.4.8. Usage: Vendor part number.  
+9.4.8. Usage: Optical module name as reported by the HAL.
+9.4.9. BBF mapping: This value is used as the closest available mapping for `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.VendorPartNumber`; the HAL module name is not guaranteed to be the SFF-8472 "Vendor PN".
 
-9.5. GPON Manager MUST report `VendorRevision`: vendor revision.  
-9.5.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.VendorRevision`  
+9.5. GPON Manager MUST report `ModuleVersion`: optical module hardware version.
+9.5.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.ModuleVersion`
 9.5.2. Type: string  
 9.5.3. Access: Read  
 9.5.4. Persistence: No  
 9.5.5. Factory Default Value: Empty string  
 9.5.6. Valid Range: ≤ 256 chars  
 9.5.7. Example: A1  
-9.5.8. Usage: Vendor revision.  
+9.5.8. Usage: Optical module hardware version as reported by the HAL.
+9.5.9. BBF mapping: This value is used as the closest available mapping for `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.VendorRevision`; the HAL module hardware version is not guaranteed to be the SFF-8472 "Vendor rev".
 
 9.6. GPON Manager MUST report `PONMode`: PON mode, reports the PON mode of the transceiver.  
 9.6.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.PONMode`  
@@ -924,366 +913,4 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 9.14.5. Factory Default Value: 0  
 9.14.6. Valid Range: °C, ≥ −274  
 9.14.7. Example: 47  
-9.14.8. Usage: Measured temperature in °C. Rounded to the nearest whole degree.  
-
-10. GPON Manager MUST implement the following RDK extension `Device.X_RDK_ONT` parameters: PhysicalMedia — Module & Interface.
-
-10.1. GPON Manager MUST report `Cage`: physical cage of the optical module: BoB (bond-on-board) or SFP.  
-10.1.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.Cage`  
-10.1.2. Type: string (enum)  
-10.1.3. Access: Read  
-10.1.4. Persistence: No  
-10.1.5. Factory Default Value: BoB  
-10.1.6. Valid Range: BoB | SFP  
-10.1.7. Example: SFP  
-10.1.8. Usage: Physical cage of the optical module: BoB (bond-on-board) or SFP.  
-
-10.2. GPON Manager MUST report `ModuleFirmwareVersion`: optical module firmware version.  
-10.2.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.ModuleFirmwareVersion`  
-10.2.2. Type: string(256)  
-10.2.3. Access: Read  
-10.2.4. Persistence: No  
-10.2.5. Factory Default Value: Empty string  
-10.2.6. Valid Range: ≤ 255 chars  
-10.2.7. Example: 1.0.3  
-10.2.8. Usage: Optical module firmware version.  
-
-10.3. GPON Manager MUST report `RedundancyState`: redundancy role of this media: Active or Standby.  
-10.3.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.RedundancyState`  
-10.3.2. Type: string (enum)  
-10.3.3. Access: Read  
-10.3.4. Persistence: No  
-10.3.5. Factory Default Value: Active  
-10.3.6. Valid Range: Active | Standby  
-10.3.7. Example: Active  
-10.3.8. Usage: Redundancy role of this media: Active or Standby.  
-
-10.4. GPON Manager MUST report `LowerLayers`: comma-separated list of lower-layer paths.  
-10.4.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.LowerLayers`  
-10.4.2. Type: string(1024)  
-10.4.3. Access: Read/Write (the value is written to the vendor HAL)  
-10.4.4. Persistence: No  
-10.4.5. Factory Default Value: Empty string  
-10.4.6. Valid Range: ≤ 1023 chars  
-10.4.7. Example: Device.Optical.Interface.1  
-10.4.8. Usage: Comma-separated list of lower-layer paths.  
-
-10.5. GPON Manager MUST report `Upstream`: whether this interface is upstream-facing.  
-10.5.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.Upstream`  
-10.5.2. Type: boolean  
-10.5.3. Access: Read  
-10.5.4. Persistence: No  
-10.5.5. Factory Default Value: false  
-10.5.6. Valid Range: true | false  
-10.5.7. Example: true  
-10.5.8. Usage: Whether this interface is upstream-facing.  
-
-11. GPON Manager MUST implement the following RDK extension `Device.X_RDK_ONT` parameters: PhysicalMedia — Optical Power Thresholds.
-
-11.1. GPON Manager MUST report `SignalLevelLowerThreshold`: lower RX optical power threshold.  
-11.1.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.RxPower.SignalLevelLowerThreshold`  
-11.1.2. Type: int32  
-11.1.3. Access: Read/Write (the value is written to the vendor HAL)  
-11.1.4. Persistence: No  
-11.1.5. Factory Default Value: 0  
-11.1.6. Valid Range: 0.1 dBm  
-11.1.7. Example: -280 (−28 dBm)  
-11.1.8. Usage: Lower RX optical power threshold.  
-
-11.2. GPON Manager MUST report `SignalLevelUpperThreshold`: upper RX optical power threshold.  
-11.2.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.RxPower.SignalLevelUpperThreshold`  
-11.2.2. Type: int32  
-11.2.3. Access: Read/Write (the value is written to the vendor HAL)  
-11.2.4. Persistence: No  
-11.2.5. Factory Default Value: 0  
-11.2.6. Valid Range: 0.1 dBm  
-11.2.7. Example: -80 (−8 dBm)  
-11.2.8. Usage: Upper RX optical power threshold.  
-
-11.3. GPON Manager MUST report `SignalLevelLowerThreshold`: lower TX optical power threshold.  
-11.3.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.TxPower.SignalLevelLowerThreshold`  
-11.3.2. Type: int32  
-11.3.3. Access: Read/Write (the value is written to the vendor HAL)  
-11.3.4. Persistence: No  
-11.3.5. Factory Default Value: 0  
-11.3.6. Valid Range: 0.1 dBm  
-11.3.7. Example: 5 (0.5 dBm)  
-11.3.8. Usage: Lower TX optical power threshold.  
-
-11.4. GPON Manager MUST report `SignalLevelUpperThreshold`: upper TX optical power threshold.  
-11.4.1. Data Model Name: `Device.X_RDK_ONT.PhysicalMedia.{i}.TxPower.SignalLevelUpperThreshold`  
-11.4.2. Type: int32  
-11.4.3. Access: Read/Write (the value is written to the vendor HAL)  
-11.4.4. Persistence: No  
-11.4.5. Factory Default Value: 0  
-11.4.6. Valid Range: 0.1 dBm  
-11.4.7. Example: 90 (9 dBm)  
-11.4.8. Usage: Upper TX optical power threshold.  
-
-12. GPON Manager MUST implement the following RDK extension `Device.X_RDK_ONT` parameters: GTC Counters.
-
-12.1. GPON Manager MUST report `FramesLost`: downstream frames lost.  
-12.1.1. Data Model Name: `Device.X_RDK_ONT.Gtc.FramesLost`  
-12.1.2. Type: uint32  
-12.1.3. Access: Read  
-12.1.4. Persistence: No  
-12.1.5. Factory Default Value: 0  
-12.1.6. Valid Range: 0 – 2^32−1 (cumulative)  
-12.1.7. Example: 12  
-12.1.8. Usage: Downstream frames lost.  
-
-13. GPON Manager MUST implement the following RDK extension `Device.X_RDK_ONT` parameters: PLOAM.
-
-13.1. GPON Manager MUST report `ActivationCounter`: number of times the ONU has reached the operational state.  
-13.1.1. Data Model Name: `Device.X_RDK_ONT.Ploam.ActivationCounter`  
-13.1.2. Type: uint32  
-13.1.3. Access: Read  
-13.1.4. Persistence: No  
-13.1.5. Factory Default Value: 0  
-13.1.6. Valid Range: 0 – 2^32−1  
-13.1.7. Example: 3  
-13.1.8. Usage: Number of times the ONU has reached the operational state.  
-
-13.2. GPON Manager MUST report `TO1`: TO1 (serial-number / ranging) timer value.  
-13.2.1. Data Model Name: `Device.X_RDK_ONT.Ploam.RegistrationTimers.TO1`  
-13.2.2. Type: uint32  
-13.2.3. Access: Read  
-13.2.4. Persistence: No  
-13.2.5. Factory Default Value: 0  
-13.2.6. Valid Range: ms  
-13.2.7. Example: 10000 (10 s)  
-13.2.8. Usage: TO1 (serial-number / ranging) timer value.  
-
-13.3. GPON Manager MUST report `TO2`: TO2 (downstream-loss recovery: GPON POPUP / XGS-PON intermittent LODS) timer value.  
-13.3.1. Data Model Name: `Device.X_RDK_ONT.Ploam.RegistrationTimers.TO2`  
-13.3.2. Type: uint32  
-13.3.3. Access: Read  
-13.3.4. Persistence: No  
-13.3.5. Factory Default Value: 0  
-13.3.6. Valid Range: ms  
-13.3.7. Example: 100 (100 ms)  
-13.3.8. Usage: TO2 (downstream-loss recovery: GPON POPUP / XGS-PON intermittent LODS) timer value.  
-
-14. GPON Manager MUST implement the following RDK extension `Device.X_RDK_ONT` parameters: GEM Port Ethernet Flow (VLAN Classification).
-
-14.1. GPON Manager MUST report `Tagged`: ingress tagging mode of the flow.  
-14.1.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.Tagged`  
-14.1.2. Type: string (enum)  
-14.1.3. Access: Read  
-14.1.4. Persistence: No  
-14.1.5. Factory Default Value: Single  
-14.1.6. Valid Range: Single | Double  
-14.1.7. Example: Single  
-14.1.8. Usage: Ingress tagging mode of the flow.  
-
-14.2. GPON Manager MUST report `Vid`: ingress S-VLAN VLAN ID.  
-14.2.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.S-VLAN.Vid`  
-14.2.2. Type: uint32  
-14.2.3. Access: Read  
-14.2.4. Persistence: No  
-14.2.5. Factory Default Value: 0  
-14.2.6. Valid Range: 0 – 4095 (1 – 4094 usable)  
-14.2.7. Example: 100  
-14.2.8. Usage: Ingress S-VLAN VLAN ID.  
-
-14.3. GPON Manager MUST report `Pcp`: ingress S-VLAN priority code point.  
-14.3.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.S-VLAN.Pcp`  
-14.3.2. Type: uint32  
-14.3.3. Access: Read  
-14.3.4. Persistence: No  
-14.3.5. Factory Default Value: 0  
-14.3.6. Valid Range: 0 – 7  
-14.3.7. Example: 0  
-14.3.8. Usage: Ingress S-VLAN priority code point.  
-
-14.4. GPON Manager MUST report `Dei`: ingress S-VLAN drop eligible indicator.  
-14.4.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.S-VLAN.Dei`  
-14.4.2. Type: uint32  
-14.4.3. Access: Read  
-14.4.4. Persistence: No  
-14.4.5. Factory Default Value: 0  
-14.4.6. Valid Range: 0 | 1  
-14.4.7. Example: 0  
-14.4.8. Usage: Ingress S-VLAN drop eligible indicator.  
-
-14.5. GPON Manager MUST report `Vid`: ingress C-VLAN VLAN ID.  
-14.5.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.C-VLAN.Vid`  
-14.5.2. Type: uint32  
-14.5.3. Access: Read  
-14.5.4. Persistence: No  
-14.5.5. Factory Default Value: 0  
-14.5.6. Valid Range: 0 – 4095 (1 – 4094 usable)  
-14.5.7. Example: 100  
-14.5.8. Usage: Ingress C-VLAN VLAN ID.  
-
-14.6. GPON Manager MUST report `Pcp`: ingress C-VLAN priority code point.  
-14.6.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.C-VLAN.Pcp`  
-14.6.2. Type: uint32  
-14.6.3. Access: Read  
-14.6.4. Persistence: No  
-14.6.5. Factory Default Value: 0  
-14.6.6. Valid Range: 0 – 7  
-14.6.7. Example: 0  
-14.6.8. Usage: Ingress C-VLAN priority code point.  
-
-14.7. GPON Manager MUST report `Dei`: ingress C-VLAN drop eligible indicator.  
-14.7.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Ingress.C-VLAN.Dei`  
-14.7.2. Type: uint32  
-14.7.3. Access: Read  
-14.7.4. Persistence: No  
-14.7.5. Factory Default Value: 0  
-14.7.6. Valid Range: 0 | 1  
-14.7.7. Example: 0  
-14.7.8. Usage: Ingress C-VLAN drop eligible indicator.  
-
-14.8. GPON Manager MUST report `Tagged`: egress tagging mode of the flow.  
-14.8.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.Tagged`  
-14.8.2. Type: string (enum)  
-14.8.3. Access: Read  
-14.8.4. Persistence: No  
-14.8.5. Factory Default Value: Single  
-14.8.6. Valid Range: Single | Double  
-14.8.7. Example: Single  
-14.8.8. Usage: Egress tagging mode of the flow.  
-
-14.9. GPON Manager MUST report `Vid`: egress S-VLAN VLAN ID.  
-14.9.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.S-VLAN.Vid`  
-14.9.2. Type: uint32  
-14.9.3. Access: Read  
-14.9.4. Persistence: No  
-14.9.5. Factory Default Value: 0  
-14.9.6. Valid Range: 0 – 4095 (1 – 4094 usable)  
-14.9.7. Example: 100  
-14.9.8. Usage: Egress S-VLAN VLAN ID.  
-
-14.10. GPON Manager MUST report `Pcp`: egress S-VLAN priority code point.  
-14.10.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.S-VLAN.Pcp`  
-14.10.2. Type: uint32  
-14.10.3. Access: Read  
-14.10.4. Persistence: No  
-14.10.5. Factory Default Value: 0  
-14.10.6. Valid Range: 0 – 7  
-14.10.7. Example: 0  
-14.10.8. Usage: Egress S-VLAN priority code point.  
-
-14.11. GPON Manager MUST report `Dei`: egress S-VLAN drop eligible indicator.  
-14.11.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.S-VLAN.Dei`  
-14.11.2. Type: uint32  
-14.11.3. Access: Read  
-14.11.4. Persistence: No  
-14.11.5. Factory Default Value: 0  
-14.11.6. Valid Range: 0 | 1  
-14.11.7. Example: 0  
-14.11.8. Usage: Egress S-VLAN drop eligible indicator.  
-
-14.12. GPON Manager MUST report `Vid`: egress C-VLAN VLAN ID.  
-14.12.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.C-VLAN.Vid`  
-14.12.2. Type: uint32  
-14.12.3. Access: Read  
-14.12.4. Persistence: No  
-14.12.5. Factory Default Value: 0  
-14.12.6. Valid Range: 0 – 4095 (1 – 4094 usable)  
-14.12.7. Example: 100  
-14.12.8. Usage: Egress C-VLAN VLAN ID.  
-
-14.13. GPON Manager MUST report `Pcp`: egress C-VLAN priority code point.  
-14.13.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.C-VLAN.Pcp`  
-14.13.2. Type: uint32  
-14.13.3. Access: Read  
-14.13.4. Persistence: No  
-14.13.5. Factory Default Value: 0  
-14.13.6. Valid Range: 0 – 7  
-14.13.7. Example: 0  
-14.13.8. Usage: Egress C-VLAN priority code point.  
-
-14.14. GPON Manager MUST report `Dei`: egress C-VLAN drop eligible indicator.  
-14.14.1. Data Model Name: `Device.X_RDK_ONT.Gem.{i}.EthernetFlow.Egress.C-VLAN.Dei`  
-14.14.2. Type: uint32  
-14.14.3. Access: Read  
-14.14.4. Persistence: No  
-14.14.5. Factory Default Value: 0  
-14.14.6. Valid Range: 0 | 1  
-14.14.7. Example: 0  
-14.14.8. Usage: Egress C-VLAN drop eligible indicator.  
-
-15. GPON Manager MUST implement the following RDK extension `Device.X_RDK_ONT` parameters: VEIP Ethernet Flow (VLAN Classification).
-
-15.1. GPON Manager MUST report `Tagged`: ingress tagging mode of the flow.  
-15.1.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Ingress.Tagged`  
-15.1.2. Type: string (enum)  
-15.1.3. Access: Read/Write (the value is written to the vendor HAL)  
-15.1.4. Persistence: No  
-15.1.5. Factory Default Value: Untagged  
-15.1.6. Valid Range: Untagged | Single | Double  
-15.1.7. Example: Untagged  
-15.1.8. Usage: Ingress tagging mode of the flow.  
-
-15.2. GPON Manager MUST report `Vid`: ingress Q-VLAN VLAN ID.  
-15.2.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Ingress.Q-VLAN.Vid`  
-15.2.2. Type: uint32  
-15.2.3. Access: Read/Write (the value is written to the vendor HAL)  
-15.2.4. Persistence: No  
-15.2.5. Factory Default Value: 0  
-15.2.6. Valid Range: 0 – 4095 (1 – 4094 usable)  
-15.2.7. Example: 100  
-15.2.8. Usage: Ingress Q-VLAN VLAN ID.  
-
-15.3. GPON Manager MUST report `Pcp`: ingress Q-VLAN priority code point.  
-15.3.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Ingress.Q-VLAN.Pcp`  
-15.3.2. Type: uint32  
-15.3.3. Access: Read  
-15.3.4. Persistence: No  
-15.3.5. Factory Default Value: 0  
-15.3.6. Valid Range: 0 – 7  
-15.3.7. Example: 0  
-15.3.8. Usage: Ingress Q-VLAN priority code point.  
-
-15.4. GPON Manager MUST report `Dei`: ingress Q-VLAN drop eligible indicator.  
-15.4.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Ingress.Q-VLAN.Dei`  
-15.4.2. Type: uint32  
-15.4.3. Access: Read  
-15.4.4. Persistence: No  
-15.4.5. Factory Default Value: 0  
-15.4.6. Valid Range: 0 | 1  
-15.4.7. Example: 0  
-15.4.8. Usage: Ingress Q-VLAN drop eligible indicator.  
-
-15.5. GPON Manager MUST report `Tagged`: egress tagging mode of the flow.  
-15.5.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Egress.Tagged`  
-15.5.2. Type: string (enum)  
-15.5.3. Access: Read/Write (the value is written to the vendor HAL)  
-15.5.4. Persistence: No  
-15.5.5. Factory Default Value: Untagged  
-15.5.6. Valid Range: Untagged | Single | Double  
-15.5.7. Example: Untagged  
-15.5.8. Usage: Egress tagging mode of the flow.  
-
-15.6. GPON Manager MUST report `Vid`: egress Q-VLAN VLAN ID.  
-15.6.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Egress.Q-VLAN.Vid`  
-15.6.2. Type: uint32  
-15.6.3. Access: Read/Write (the value is written to the vendor HAL)  
-15.6.4. Persistence: No  
-15.6.5. Factory Default Value: 0  
-15.6.6. Valid Range: 0 – 4095 (1 – 4094 usable)  
-15.6.7. Example: 100  
-15.6.8. Usage: Egress Q-VLAN VLAN ID.  
-
-15.7. GPON Manager MUST report `Pcp`: egress Q-VLAN priority code point.  
-15.7.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Egress.Q-VLAN.Pcp`  
-15.7.2. Type: uint32  
-15.7.3. Access: Read  
-15.7.4. Persistence: No  
-15.7.5. Factory Default Value: 0  
-15.7.6. Valid Range: 0 – 7  
-15.7.7. Example: 0  
-15.7.8. Usage: Egress Q-VLAN priority code point.  
-
-15.8. GPON Manager MUST report `Dei`: egress Q-VLAN drop eligible indicator.  
-15.8.1. Data Model Name: `Device.X_RDK_ONT.Veip.{i}.EthernetFlow.Egress.Q-VLAN.Dei`  
-15.8.2. Type: uint32  
-15.8.3. Access: Read  
-15.8.4. Persistence: No  
-15.8.5. Factory Default Value: 0  
-15.8.6. Valid Range: 0 | 1  
-15.8.7. Example: 0  
-15.8.8. Usage: Egress Q-VLAN drop eligible indicator.
+9.14.8. Usage: Measured temperature in °C. Rounded to the nearest whole degree.

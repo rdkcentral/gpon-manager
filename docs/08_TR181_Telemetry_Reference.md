@@ -59,7 +59,7 @@ GPON Manager exposes the standard BBF `Device.XPON` model and the RDK `Device.X_
 
 Registered as an RBUS provider by `source/TR-181/rbus/tr181/gponmgr_xpon_tr181.c` (`GponMgrXponRbus_Init()`), which registers the complete BBF 2.21 `Device.XPON` tree. 89 of the 135 registered parameters are supported, as listed below. The other 46 return `RBUS_ERROR_INVALID_OPERATION`; see Appendix A. The *X_RDK_ONT Equivalent* column names the backing RDK parameter; the full mapping is in Appendix B.
 
-> **Data sources:** each description ends with **Source:**, which says where the value is read: *HAL* (`Device.X_RDK_ONT.*` through the JSON-HAL client, cached per table for `XPON_CACHE_TTL_SEC`, default 30 s), *Linux sysfs* (`/sys/class/net/<if>/statistics/*`, read on every get), the *JSON-HAL client connection state*, a *constant* in GPON Manager, or a value *computed by GPON Manager* from HAL data.
+> **Data sources:** each description ends with **Source:**, which says where the value is read: *HAL* (`Device.X_RDK_ONT.*` through the JSON-HAL client, cached per table for `XPON_CACHE_TTL_SEC`, default 10 s), *Linux sysfs* (`/sys/class/net/<if>/statistics/*`, read on every get), the *JSON-HAL client connection state*, a *constant* in GPON Manager, or a value *computed by GPON Manager* from HAL data.
 
 > **Value deviation:** `TC.GEM.Port.{i}.Direction` reports `unidirectional` (not in the BBF enumeration) for a Unidirectional GEM port, because the HAL gives no direction.
 >

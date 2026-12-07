@@ -28,7 +28,7 @@
 #define XPON_ANI          "Device.XPON.ONU.1.ANI.1." // Only single ONU and ANI considered for now.
 
 #ifndef XPON_CACHE_TTL_SEC
-#define XPON_CACHE_TTL_SEC 30       /* HAL query cache lifetime in seconds; override with -D. */
+#define XPON_CACHE_TTL_SEC 10       /* HAL query cache lifetime in seconds; override with -D. */
 #endif
 
 /** @brief HAL tables that are cached independently. */
