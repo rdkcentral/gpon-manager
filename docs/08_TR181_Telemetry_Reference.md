@@ -7,7 +7,8 @@
 ## Table of Contents
 
 1. [TR-181 Data Model Parameters](#1-tr-181-data-model-parameters)
-   1. [`Device.XPON` (BBF TR-181 2.21) — Supported Parameters](#11-devicexpon-bbf-tr-181-221--supported-parameters)
+   1. [Model Scope and Structure](#10-model-scope-and-structure)
+   2. [`Device.XPON` (BBF TR-181 2.21) — Supported Parameters](#11-devicexpon-bbf-tr-181-221--supported-parameters)
       1. [XPON Root, ONU & EthernetUNI](#111-xpon-root-onu--ethernetuni)
       2. [ANI](#112-ani)
       3. [ANI.TC — ONU Activation](#113-anitc--onu-activation)
@@ -16,7 +17,7 @@
       6. [ANI.TC — Performance Thresholds](#116-anitc--performance-thresholds)
       7. [ANI.TC — Alarms](#117-anitc--alarms)
       8. [ANI.Transceiver](#118-anitransceiver)
-   2. [`Device.X_RDK_ONT` — RDK Extensions](#12-devicex_rdk_ont--rdk-extensions)
+   3. [`Device.X_RDK_ONT` — RDK Extensions](#12-devicex_rdk_ont--rdk-extensions)
       1. [PhysicalMedia — Module & Interface](#121-physicalmedia--module--interface)
       2. [PhysicalMedia — Optical Power Thresholds](#122-physicalmedia--optical-power-thresholds)
       3. [GTC Counters](#123-gtc-counters)
@@ -44,7 +45,7 @@
 - [Appendix A. Unsupported `Device.XPON` Parameters](#appendix-a-unsupported-devicexpon-parameters)
 - [Appendix B. `Device.XPON` ↔ `Device.X_RDK_ONT` Mapping](#appendix-b-devicexpon--devicex_rdk_ont-mapping)
   - [B.1 Supported `Device.XPON` → `Device.X_RDK_ONT`](#b1-supported-devicexpon--devicex_rdk_ont)
-  - [B.2 Unsupported `Device.XPON` with Existing `X_RDK_ONT` Data](#b2-unsupported-devicexpon-with-existing-x_rdk_ont-data)
+  - [B.2 Unsupported `Device.XPON` Source Gaps](#b2-unsupported-devicexpon-source-gaps)
 - [References](#references)
 
 ## 1. TR-181 Data Model Parameters
@@ -54,6 +55,27 @@ GPON Manager exposes the standard BBF `Device.XPON` model and the RDK `Device.X_
 > **Precedence:** `Device.XPON` is the primary model (§1.1). `Device.X_RDK_ONT` is listed only as an extension (§1.2), with the 37 parameters that have no equivalent anywhere in BBF TR-181 2.21 `Device.XPON`. The other 58 `X_RDK_ONT` parameters carry the same data as a supported `Device.XPON` parameter and are listed in Appendix B only. New integrations should use `Device.XPON` wherever it has the data.
 
 > **Legend:** Read-Only = Green   Read/Write = Red   Table = Dynamic table (`{i}`) populated as the HAL reports instances
+
+### 1.0 Model Scope and Structure
+
+The scoped inventory contains 135 `Device.XPON` parameter definitions and 95 `Device.X_RDK_ONT` definitions (90 without `WAN_MANAGER_UNIFICATION_ENABLED`). These are definition counts, not runtime instance counts.
+
+| RDK structure | BBF structure | Important difference |
+|---|---|---|
+| `PhysicalMedia.{i}` | `ONU.{i}.ANI.{i}` and `ANI.{i}.Transceiver.{i}` | One RDK row is split between ANI control/state and transceiver identity/measurements. RDK and BBF instance numbers are independent. |
+| `PerformanceThreshold` / `Alarm` | `ANI.{i}.TC.PerformanceThresholds` / `TC.Alarms` | Alarm ownership moves to the ANI TC layer; mapped `Active`/`Inactive` values become booleans. |
+| `Gtc`, `Ploam`, `Omci` singletons | Per-ANI TC PM and ONUActivation objects | BBF makes ANI ownership and counter scope explicit. |
+| `Gem.{i}` | `ANI.{i}.TC.GEM.Port.{i}` | BBF separates direction, port type and per-port PM counters; RDK `TrafficType` is not a complete replacement for all three. |
+| `Veip.{i}` | `ONU.{i}.EthernetUNI.{i}` | VEIP administration and interface state feed the BBF UNI, but the source fields are not automatically equivalent. |
+| VLAN flows, TR-69, optical thresholds, redundancy and timers | No direct `Device.XPON` equivalent | These remain RDK-specific extensions where supported. |
+
+Mapping rules:
+
+1. Establish ONU, ANI, transceiver, GEM-port and EthernetUNI instance association before mapping the flatter RDK tree.
+2. Convert alarm and enum values explicitly; RDK numeric enum codes are not BBF values.
+3. Preserve BBF counter scope, type and reset behavior. Widening a 32-bit RDK counter does not recover prior wraps.
+4. Verify units, signedness, string lengths, invalid-value sentinels and ambiguous HEC/module mappings before treating a source as exact.
+5. Keep RDK-only data as extensions rather than forcing it into an unrelated BBF path.
 
 ### 1.1 `Device.XPON` (BBF TR-181 2.21) — Supported Parameters
 
@@ -129,8 +151,8 @@ Registered as an RBUS provider by `source/TR-181/rbus/tr181/gponmgr_xpon_tr181.c
 | 41 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.UncorrectableFECCodewords` | Count of FEC codewords that contained errors and could not be corrected by the FEC function. **Source:** HAL `Device.X_RDK_ONT.Gtc.UnCorrectedFecCodeWords`. | `Gtc.UnCorrectedFecCodeWords` | StatsCounter64 | Read-Only |
 | 42 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.TotalFECCodewords` | Count of total received FEC codewords. **Source:** HAL `Device.X_RDK_ONT.Gtc.TotalFecCodeWords`. | `Gtc.TotalFecCodeWords` | StatsCounter64 | Read-Only |
 | 43 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.PSBdHECErrorCount` | HEC error in any of the fields of PSBd. **Source:** HAL `Device.X_RDK_ONT.Gtc.PSBdHecErrors`. | `Gtc.PSBdHecErrors` | StatsCounter32 | Read-Only |
-| 44 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.HeaderHECErrorCount` | HEC errors received in the DS XGTC or FS header. *Mapping is a best match (see `XPON-TR181-MAPPING.md`).* **Source:** HAL `Device.X_RDK_ONT.Gtc.HecErrorCount`. | `Gtc.HecErrorCount` | StatsCounter32 | Read-Only |
-| 45 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FrameHeaderHECErrors` | XGEM frame header HEC errors. Number of events involving loss of XGEM channel delineation. *Mapping is a best match (see `XPON-TR181-MAPPING.md`).* **Source:** HAL `Device.X_RDK_ONT.Gtc.FrameHecErrors`. | `Gtc.FrameHecErrors` | StatsCounter32 | Read-Only |
+| 44 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.HeaderHECErrorCount` | HEC errors received in the DS XGTC or FS header. *Mapping is a best match; see [09](09_XPON_TR181_BestMatch_Deviations.md).* **Source:** HAL `Device.X_RDK_ONT.Gtc.HecErrorCount`. | `Gtc.HecErrorCount` | StatsCounter32 | Read-Only |
+| 45 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FrameHeaderHECErrors` | XGEM frame header HEC errors. Number of events involving loss of XGEM channel delineation. *Mapping is a best match; see [09](09_XPON_TR181_BestMatch_Deviations.md).* **Source:** HAL `Device.X_RDK_ONT.Gtc.FrameHecErrors`. | `Gtc.FrameHecErrors` | StatsCounter32 | Read-Only |
 | 46 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FramesSent` | Total number of (X)GEM frames transmitted. *Sum over all GEM ports.* **Source:** computed by GPON Manager as Σ HAL `Device.X_RDK_ONT.Gem.{i}.TransmittedFrames`. | `Σ Gem.{i}.TransmittedFrames` | StatsCounter64 | Read-Only |
 | 47 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FramesReceived` | Total number of (X)GEM frames received. *Sum over all GEM ports.* **Source:** computed by GPON Manager as Σ HAL `Device.X_RDK_ONT.Gem.{i}.ReceivedFrames`. | `Σ Gem.{i}.ReceivedFrames` | StatsCounter64 | Read-Only |
 | 48 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.MICErrors` | PLOAM MIC errors. Counter of received PLOAM messages with MIC errors. **Source:** HAL `Device.X_RDK_ONT.Ploam.MicErrors`. | `Ploam.MicErrors` | StatsCounter32 | Read-Only |
@@ -674,8 +696,8 @@ Maps each supported `Device.XPON` parameter (§1.1) to the `Device.X_RDK_ONT` pa
 | 41 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.UncorrectableFECCodewords` | `Device.X_RDK_ONT.Gtc.UnCorrectedFecCodeWords` | Direct copy. |
 | 42 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.TotalFECCodewords` | `Device.X_RDK_ONT.Gtc.TotalFecCodeWords` | Direct copy. |
 | 43 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.PSBdHECErrorCount` | `Device.X_RDK_ONT.Gtc.PSBdHecErrors` | Direct copy. |
-| 44 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.HeaderHECErrorCount` | `Device.X_RDK_ONT.Gtc.HecErrorCount` | Mapping is a best match (see `XPON-TR181-MAPPING.md`). |
-| 45 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FrameHeaderHECErrors` | `Device.X_RDK_ONT.Gtc.FrameHecErrors` | Mapping is a best match (see `XPON-TR181-MAPPING.md`). |
+| 44 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PHY.HeaderHECErrorCount` | `Device.X_RDK_ONT.Gtc.HecErrorCount` | Mapping is a best match; see [09](09_XPON_TR181_BestMatch_Deviations.md). |
+| 45 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FrameHeaderHECErrors` | `Device.X_RDK_ONT.Gtc.FrameHecErrors` | Mapping is a best match; see [09](09_XPON_TR181_BestMatch_Deviations.md). |
 | 46 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FramesSent` | Σ `Device.X_RDK_ONT.Gem.{i}.TransmittedFrames` | Sum over all GEM ports. |
 | 47 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.GEM.FramesReceived` | Σ `Device.X_RDK_ONT.Gem.{i}.ReceivedFrames` | Sum over all GEM ports. |
 | 48 | `Device.XPON.ONU.{i}.ANI.{i}.TC.PM.PLOAM.MICErrors` | `Device.X_RDK_ONT.Ploam.MicErrors` | Direct copy. |
@@ -721,9 +743,21 @@ Maps each supported `Device.XPON` parameter (§1.1) to the `Device.X_RDK_ONT` pa
 | 88 | `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.Bias` | `Device.X_RDK_ONT.PhysicalMedia.{i}.Bias.CurrentBias` | Passed through without unit conversion. |
 | 89 | `Device.XPON.ONU.{i}.ANI.{i}.Transceiver.{i}.Temperature` | `Device.X_RDK_ONT.PhysicalMedia.{i}.Temperature.CurrentTemp` | 0.1 °C → °C (÷10, rounded). HAL values below −2740 are rejected. |
 
-### B.2 Unsupported `Device.XPON` with Existing `X_RDK_ONT` Data
+### B.2 Unsupported `Device.XPON` Source Gaps
 
-None. The three earlier candidates — `ANI.{i}.PONMode`, `ANI.{i}.TC.PM.GEM.FramesSent` and `ANI.{i}.TC.PM.GEM.FramesReceived` — are now supported (§1.1, B.1). Every remaining Appendix A parameter needs a HAL schema extension or has no source on this platform.
+No unsupported Appendix A parameter currently has existing, equivalent `X_RDK_ONT` data ready to wire. The three earlier candidates — `ANI.{i}.PONMode`, `ANI.{i}.TC.PM.GEM.FramesSent` and `ANI.{i}.TC.PM.GEM.FramesReceived` — are now supported (§1.1, B.1).
+
+| Required source | Appendix A coverage |
+|---|---|
+| Explicit GEM port type and G.988 direction; per-port encryption-key errors and payload/byte counters | Port type becomes exact, `Direction` becomes BBF-compliant, `TC.PM.GEM.KeyErrors` and candidate ANI byte counters may be supported. |
+| PhysicalMedia `LODS` alarm | `TC.Alarms.LODS`. |
+| Framing-aware VEIP/Ethernet PM with direction-specific counters | Missing EthernetUNI statistics and closer byte/error/discard sources. A direction convention and source policy are required. |
+| SFF-8472 Vendor PN and Vendor rev | `Transceiver.VendorPartNumber` and `VendorRevision` become exact instead of best matches. |
+| ONU identity, software-image inventory and power-management data | ONU identity, software-image table, power capability/status and power-management intervals. |
+| ANI-level monotonic GEM/Ethernet counters, `RangingTime` and `UnknownProfile` | Remaining ANI statistics and unsupported PLOAM/PHY counters. |
+| Authentication provisioning data | `TC.Authentication.Password` / `HexadecimalPassword`; any future implementation requires an appropriate secure design. |
+
+Broadcom-only diagnostic candidates such as GEM allocation ID, WAN/TC status and additional TR-69 fields have no `Device.XPON` target and remain future RDK-extension work only. A value is not usable until its HAL path, scope, units and DML ownership are defined and verified.
 
 ## References
 
@@ -731,5 +765,4 @@ None. The three earlier candidates — `ANI.{i}.PONMode`, `ANI.{i}.TC.PM.GEM.Fra
 - ITU-T G.984.3 (GPON TC), G.987.3 (XG-PON TC), G.9807.1 (XGS-PON), G.989.3 (NG-PON2) — activation states and alarms
 - RDK T2 Telemetry Framework (`telemetry_busmessage_sender.h`)
 - GPON Manager data model `config/RdkGponManager.xml`
-- RDK → BBF mapping notes `XPON-TR181-MAPPING.md`
 - GPON telemetry design `docs/07_Telemetry_Design.md`

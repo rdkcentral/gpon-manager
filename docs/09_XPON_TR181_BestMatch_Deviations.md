@@ -5,7 +5,6 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 - **Scope:** the 89 supported `Device.XPON` parameters in [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §1.1. Parameters that are not supported at all are listed in Appendix A of that document.
 - **Implementation:** `source/TR-181/rbus/tr181/gponmgr_xpon_tr181.c`.
 - **Reference:** BBF TR-181 Issue 2 Amendment 21 (`tr-181-2-21-0-cwmp-full.xml`).
-- **HAL fixes:** proposed HAL changes are in [10_HAL_Schema_Extensions.md](10_HAL_Schema_Extensions.md) and are referred to as **EXT-n**.
 
 ## Categories
 
@@ -22,13 +21,13 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 |---|---|---|---|
 | 1 | `ANI.{i}.TC.PM.PHY.HeaderHECErrorCount` | Best match | Vendor confirmation |
 | 2 | `ANI.{i}.TC.PM.GEM.FrameHeaderHECErrors` | Best match | Vendor confirmation |
-| 3 | `ANI.{i}.Transceiver.{i}.VendorPartNumber` | Best match | EXT-9 |
-| 4 | `ANI.{i}.Transceiver.{i}.VendorRevision` | Best match | EXT-9 |
-| 5 | `ANI.{i}.TC.GEM.Port.{i}.PortType` | Best match (heuristic) | EXT-1 |
-| 6 | `ANI.{i}.TC.GEM.Port.{i}.Direction` | Value deviation | EXT-1 / EXT-10 |
+| 3 | `ANI.{i}.Transceiver.{i}.VendorPartNumber` | Best match | SFF-8472 Vendor PN |
+| 4 | `ANI.{i}.Transceiver.{i}.VendorRevision` | Best match | SFF-8472 Vendor rev |
+| 5 | `ANI.{i}.TC.GEM.Port.{i}.PortType` | Best match (heuristic) | Explicit GEM type |
+| 6 | `ANI.{i}.TC.GEM.Port.{i}.Direction` | Value deviation | Explicit GEM direction |
 | 7 | `ANI.{i}.TC.ONUActivation.ONUState` | Value deviation (XGS-PON) | GPON Manager change |
 | 8 | `ANI.{i}.TC.PM.GEM.FramesSent` / `FramesReceived` | Value deviation (counter behaviour) | HAL ANI-level counters |
-| 9 | `EthernetUNI.{i}.Stats.BytesSent` / `BytesReceived` | Value deviation (framing) | EXT-6 (optional) |
+| 9 | `EthernetUNI.{i}.Stats.BytesSent` / `BytesReceived` | Value deviation (framing) | Framing-aware VEIP PM |
 | 10 | `ANI.{i}.LastChange`, `EthernetUNI.{i}.LastChange` | Value deviation (restart) | None needed |
 | 11 | `ANI.{i}.Transceiver.{i}.Temperature` | Value deviation (precision) | None needed |
 | 12 | `ANI.{i}.Transceiver.{i}.Identifier` | Value deviation (BoB) | None needed |
@@ -66,7 +65,7 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 | **BBF** | Vendor part number: the SFF-8472 "Vendor PN" field (A0h bytes 40–55, 16 ASCII characters). |
 | **HAL** | `ModuleName`, the module *model name* (Broadcom: max 64 characters). |
 | **Why best match** | It is the closest field the HAL has. On the Sercomm XF10 both values are the same (`XF10`), but nothing guarantees that the model name equals the EEPROM part number on other modules. |
-| **To close** | EXT-9: expose the raw SFF-8472 Vendor PN. |
+| **To close** | Expose the raw SFF-8472 Vendor PN. |
 
 ### 1.4 `Transceiver.{i}.VendorRevision` ← `X_RDK_ONT.PhysicalMedia.{i}.ModuleVersion`
 
@@ -75,7 +74,7 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 | **BBF** | Vendor revision: the SFF-8472 "Vendor rev" field (A0h bytes 56–59, 4 ASCII characters). |
 | **HAL** | `ModuleVersion`, the module *hardware version* (max 64 characters). |
 | **Why best match** | Same reason as 1.3. A value longer than 4 characters cannot have come from the EEPROM field. |
-| **To close** | EXT-9. |
+| **To close** | Expose the raw SFF-8472 Vendor rev. |
 
 ### 1.5 `TC.GEM.Port.{i}.PortType` ← `X_RDK_ONT.Gem.{i}.TrafficType` (heuristic)
 
@@ -85,7 +84,7 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 | **HAL** | Only `TrafficType` (`Bidirectional` / `Unidirectional`). |
 | **Mapping** | `Bidirectional` → `unicast`, `Unidirectional` → `multicast`. `broadcast` is never reported. |
 | **Why best match** | The RDK HAL schema has no port-type field. In practice unidirectional GEM ports are downstream multicast or broadcast ports, so a broadcast port is reported as `multicast`. |
-| **To close** | EXT-1: `Gem.{i}.Type`. Broadcom already sends it to GPON Manager, which currently discards it. |
+| **To close** | Expose `Gem.{i}.Type`. Broadcom already sends it to GPON Manager, which currently discards it. |
 
 ---
 
@@ -98,7 +97,7 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 | **BBF enumeration** | `UNI-to-ANI`, `ANI-to-UNI`, `bidirectional`. |
 | **Reported** | `bidirectional` for a Bidirectional port, `unidirectional` for a Unidirectional port. |
 | **Why** | The HAL says that a port is one-way but not which way. `unidirectional` was chosen deliberately rather than guessing a direction or failing the get. |
-| **To close** | EXT-10 (explicit G.988 direction), or EXT-1. With EXT-1, a Unidirectional port of type `multicast`/`broadcast` can be reported as `ANI-to-UNI`, because multicast and broadcast GEM ports are downstream-only. |
+| **To close** | Expose the explicit G.988 direction. An explicit GEM type can also infer `ANI-to-UNI` for a unidirectional multicast or broadcast port. |
 
 ### 2.2 `TC.ONUActivation.ONUState`: `O2-3` is never reported
 
@@ -128,7 +127,7 @@ This document lists every supported `Device.XPON` parameter whose value does **n
 | **Reported** | Linux `/sys/class/net/<veip>/statistics/tx_bytes` / `rx_bytes`. |
 | **Why** | The kernel counts the Ethernet frame without the preamble and FCS. |
 | **Impact** | Values are slightly lower than a framing-inclusive count, by up to 12 bytes per frame (8-byte preamble + 4-byte FCS). The other EthernetUNI counters are frame counts and are not affected. |
-| **To close** | EXT-6 (G.988 VEIP Ethernet PM `Octets`), if its counting rule includes the FCS. Otherwise accept as documented. |
+| **To close** | Use G.988 VEIP Ethernet PM `Octets` if its counting rule includes the FCS. Otherwise accept as documented. |
 
 ### 2.5 `LastChange` restarts at 0 when GPON Manager restarts
 
@@ -183,7 +182,7 @@ BBF allows these values; they are listed so that nobody mistakes them for HAL da
 | Parameter | Value | Note |
 |---|---|---|
 | `ONUNumberOfEntries`, `ANINumberOfEntries` | `1` | One ONU with one ANI. |
-| `ONU.{i}.SoftwareImageNumberOfEntries` | `0` | The HAL has no software-image inventory (EXT-12). |
+| `ONU.{i}.SoftwareImageNumberOfEntries` | `0` | The HAL has no software-image inventory. |
 | `ONU.{i}.Name` | `ONU<i>` | BBF: "as assigned by the CPE". |
 | `ANI.{i}.Name` | `ANI<i>` | BBF: "as assigned by the CPE". |
 | `ANI.{i}.SFPReferenceList` | empty | `Device.SFPs` is not implemented on this platform. |
@@ -195,4 +194,4 @@ BBF allows these values; they are listed so that nobody mistakes them for HAL da
 
 ## 5. Not Supported
 
-The 46 parameters that GPON Manager registers but cannot fill are listed in Appendix A of [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md). [10_HAL_Schema_Extensions.md](10_HAL_Schema_Extensions.md) shows which of them could be supported by the Broadcom HAL as it is today, and which would need new vendor work.
+The 46 parameters that GPON Manager registers but cannot fill are listed in Appendix A of [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md). Appendix B.2 summarizes the required HAL source gaps, including values already available from Broadcom and values requiring new vendor work.
