@@ -10,13 +10,15 @@ User story: GPON Manager sends RDK Telemetry 2.0 (T2) events for GPON/XGS-PON ON
 
 **Calls:** events without a value use `t2_event_d("<marker>", 1)`. Events with a value use `t2_event_s("<marker>", "<value>")`.
 
+**Formatting:** DML paths, event values, and identifiers use `inline code`.
+
 ---
 
 1. GPON Manager MUST send T2 events to monitor ONU activation (PLOAM) state changes. Events MUST be edge-detected in the HAL push event callback only; polled reads MUST NOT raise them.
 
 1.1. GPON Manager MUST send a T2 event when the ONU activation state changes, for every change. This event MUST be sent first, before any milestone event below.  
 1.1.1. Event Name: XPON_ONU_STATE_CHANGE  
-1.1.2. Event Arguments(STATE): From=O<a>,To=O<b>, where a and b are 1–9 (e.g. From=O4,To=O5)  
+1.1.2. Event Arguments(STATE): `From=O<a>,To=O<b>`, where a and b are 1–9 (e.g. From=O4,To=O5)  
 1.1.3. Example: `t2_event_s("XPON_ONU_STATE_CHANGE", "From=O4,To=O5")`  
 1.1.4. Priority: Info  
 1.1.5. Timing: MUST be raised within 1 second of the HAL `Device.X_RDK_ONT.Ploam.RegistrationState` push event (`eventcb_PloamRegistrationState`).  
@@ -36,14 +38,14 @@ User story: GPON Manager sends RDK Telemetry 2.0 (T2) events for GPON/XGS-PON ON
 
 2.1. GPON Manager MUST send a T2 event when a VEIP interface comes up and WAN Manager has been told.  
 2.1.1. Event Name: XPON_INTF_LINK_UP  
-2.1.2. Event Arguments(INTERFACE): Interface=<ifname>, `unknown` when the name is empty (e.g. Interface=veip0)  
+2.1.2. Event Arguments(INTERFACE): `Interface=<ifname>`, `unknown` when the name is empty (e.g. Interface=veip0)  
 2.1.3. Example: `t2_event_s("XPON_INTF_LINK_UP", "Interface=veip0")`  
 2.1.4. Priority: Info  
 2.1.5. Timing: MUST be raised within 1 second of the link state machine transition, after WAN Manager has been told.  
 
 2.2. GPON Manager MUST send a T2 event when a VEIP interface goes down and WAN Manager has been told.  
 2.2.1. Event Name: XPON_INTF_LINK_DOWN  
-2.2.2. Event Arguments(INTERFACE): Interface=<ifname>, `unknown` when the name is empty (e.g. Interface=veip0)  
+2.2.2. Event Arguments(INTERFACE): `Interface=<ifname>`, `unknown` when the name is empty (e.g. Interface=veip0)  
 2.2.3. Example: `t2_event_s("XPON_INTF_LINK_DOWN", "Interface=veip0")`  
 2.2.4. Priority: Warning  
 2.2.5. Timing: MUST be raised within 1 second of the link state machine transition, after WAN Manager has been told.  
@@ -64,14 +66,14 @@ User story: GPON Manager sends RDK Telemetry 2.0 (T2) events for GPON/XGS-PON ON
 
 2.5. GPON Manager MUST send a T2 event when the OLT unlocks a VEIP over OMCI (AdministrativeState Lock→Unlock). The first event is compared with the state read from the HAL at start-up, so the first Unlock after a cold boot MUST raise this event, and a GponManager restart with the VEIP already Unlock MUST NOT.  
 2.5.1. Event Name: XPON_INTF_ADMIN_UNLOCK  
-2.5.2. Event Arguments(INTERFACE,VEIP): Interface=<ifname>,Veip=<n>, where n is the Veip instance and ifname is `unknown` when empty (e.g. Interface=veip0,Veip=1)  
+2.5.2. Event Arguments(INTERFACE,VEIP): `Interface=<ifname>,Veip=<n>`, where n is the Veip instance and ifname is `unknown` when empty (e.g. `Interface=veip0,Veip=1`)  
 2.5.3. Example: `t2_event_s("XPON_INTF_ADMIN_UNLOCK", "Interface=veip0,Veip=1")`  
 2.5.4. Priority: Info  
 2.5.5. Timing: MUST be raised within 1 second of the HAL `Device.X_RDK_ONT.Veip.{i}.AdministrativeState` push event (`eventcb_VeipAdministrativeState`).  
 
 2.6. GPON Manager MUST send a T2 event when the OLT locks a VEIP over OMCI (AdministrativeState Unlock→Lock).  
 2.6.1. Event Name: XPON_INTF_ADMIN_LOCK  
-2.6.2. Event Arguments(INTERFACE,VEIP): Interface=<ifname>,Veip=<n>, where n is the Veip instance and ifname is `unknown` when empty (e.g. Interface=veip0,Veip=1)  
+2.6.2. Event Arguments(INTERFACE,VEIP): `Interface=<ifname>,Veip=<n>`, where n is the Veip instance and ifname is `unknown` when empty (e.g. `Interface=veip0,Veip=1`)  
 2.6.3. Example: `t2_event_s("XPON_INTF_ADMIN_LOCK", "Interface=veip0,Veip=1")`  
 2.6.4. Priority: Warning  
 2.6.5. Timing: MUST be raised within 1 second of the HAL `Device.X_RDK_ONT.Veip.{i}.AdministrativeState` push event (`eventcb_VeipAdministrativeState`).  
@@ -185,7 +187,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 6.6.5. Factory Default Value: ONU1  
 6.6.6. Valid Range: Fixed value  
 6.6.7. Example: ONU1  
-6.6.8. Usage: The textual name of the ONU as assigned by the CPE. Always ONU<i>.  
+6.6.8. Usage: The textual name of the ONU as assigned by the CPE. Always `ONU<i>`.  
 
 6.7. GPON Manager MUST report `Enable`: indicates whether this interface is enabled or not.  
 6.7.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.Enable`  
@@ -215,11 +217,11 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 6.9.5. Factory Default Value: Empty string  
 6.9.6. Valid Range: ≤ 64 chars  
 6.9.7. Example: veip0  
-6.9.8. Usage: The textual name of the interface as assigned by the CPE. Telemetry: Carried as Interface=<name> in XPON_INTF_LINK_*.  
+6.9.8. Usage: The textual name of the interface as assigned by the CPE. Telemetry: Carried as `Interface=<name>` in XPON_INTF_LINK_*.  
 
 6.10. GPON Manager MUST report `ANIs`: references all associated ANI interfaces.  
 6.10.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.ANIs`  
-6.10.2. Type: list<string>  
+6.10.2. Type: `list<string>`  
 6.10.3. Access: Read  
 6.10.4. Persistence: No  
 6.10.5. Factory Default Value: Device.XPON.ONU.1.ANI.1  
@@ -233,9 +235,9 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 6.11.3. Access: Read  
 6.11.4. Persistence: No  
 6.11.5. Factory Default Value: (VEIP,0)  
-6.11.6. Valid Range: ≤ 256 chars, formatted (VEIP,<MeId>)  
+6.11.6. Valid Range: ≤ 256 chars, formatted `(VEIP,<MeId>)`  
 6.11.7. Example: (VEIP,1025)  
-6.11.8. Usage: String to identify the associated service in the ONU management domain to the TR-181 management domain. Formatted as (VEIP,<MeId>).  
+6.11.8. Usage: String to identify the associated service in the ONU management domain to the TR-181 management domain. Formatted as `(VEIP,<MeId>)`.  
 
 6.12. GPON Manager MUST report `InterdomainName`: string that provides an additional way to identify the associated service to the TR-181 management domain.  
 6.12.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.InterdomainName`  
@@ -252,20 +254,20 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 6.13.2. Type: _AliasCWMP  
 6.13.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 6.13.4. Persistence: No  
-6.13.5. Factory Default Value: cpe-VEIP<i> (VEIP interface name not yet known)  
+6.13.5. Factory Default Value: `cpe-VEIP<i>` (VEIP interface name not yet known)  
 6.13.6. Valid Range: Maximum string length: 64 bytes  
 6.13.7. Example: cpe-VEIP0  
-6.13.8. Usage: Unique, non-volatile alias for this instance. cpe- + upper-case VEIP interface name; cpe-VEIP<i> if the name is empty. Note: Read-only (BBF: Read/Write).  
+6.13.8. Usage: Unique, non-volatile alias for this instance. cpe- + upper-case VEIP interface name; `cpe-VEIP<i>` if the name is empty. Note: Read-only (BBF: Read/Write).  
 
 6.14. GPON Manager MUST report `Description`: a user-friendly description of the interface.  
 6.14.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.Description`  
 6.14.2. Type: string  
 6.14.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 6.14.4. Persistence: No  
-6.14.5. Factory Default Value: GPON VEIP WAN interface cpe-VEIP<i>  
+6.14.5. Factory Default Value: GPON VEIP WAN interface `cpe-VEIP<i>`  
 6.14.6. Valid Range: Maximum string length: 256 bytes  
 6.14.7. Example: GPON VEIP WAN interface cpe-VEIP0  
-6.14.8. Usage: A user-friendly description of the interface. GPON VEIP WAN interface <Alias>. Note: Read-only (BBF: Read/Write).  
+6.14.8. Usage: A user-friendly description of the interface. GPON VEIP WAN interface `<Alias>`. Note: Read-only (BBF: Read/Write).  
 
 6.15. GPON Manager MUST report `LastChange`: the accumulated time in seconds since the interface entered its current operational state.  
 6.15.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.LastChange`  
@@ -279,7 +281,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 
 6.16. GPON Manager MUST report `LowerLayers`: comma-separated list of references to the interface objects stacked immediately below this one.  
 6.16.1. Data Model Name: `Device.XPON.ONU.{i}.EthernetUNI.{i}.LowerLayers`  
-6.16.2. Type: list<string>  
+6.16.2. Type: `list<string>`  
 6.16.3. Access: Read (Note: BBF defines Read/Write; a set returns RBUS_ERROR_NOT_WRITABLE)
 6.16.4. Persistence: No  
 6.16.5. Factory Default Value: Empty string  
@@ -447,7 +449,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 7.6.5. Factory Default Value: ANI1  
 7.6.6. Valid Range: Fixed value  
 7.6.7. Example: ANI1  
-7.6.8. Usage: The textual name of the ANI entry as assigned by the CPE. Always ANI<i>.  
+7.6.8. Usage: The textual name of the ANI entry as assigned by the CPE. Always `ANI<i>`.  
 
 7.7. GPON Manager MUST report `PONMode`: PON mode, defines the detected or configured PON mode of the ANI.  
 7.7.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.PONMode`  
@@ -461,7 +463,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 
 7.8. GPON Manager MUST report `SFPReferenceList`: small-form Factor Pluggable (SFP) entries associated with this interface.  
 7.8.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.SFPReferenceList`  
-7.8.2. Type: list<string>  
+7.8.2. Type: `list<string>`  
 7.8.3. Access: Read  
 7.8.4. Persistence: No  
 7.8.5. Factory Default Value: Empty string  
@@ -479,7 +481,7 @@ User story: GPON Manager exposes the GPON/XGS-PON ONU state, statistics and conf
 8.1.5. Factory Default Value: O1  
 8.1.6. Valid Range: O1, O2, O3, O2-3, O4, O5, O6, O7, O8, O9. O2-3 is never reported  
 8.1.7. Example: O5 (Operation)  
-8.1.8. Usage: ONU activation state. O1–O9 (the BBF combined O2-3 value is never reported). Telemetry: Every change raises XPON_ONU_STATE_CHANGE (From=O<a>,To=O<b>). Milestone transitions (leaving O1, falling back to O1, entering O6/O7, leaving O7, entering/leaving O5) also raise the specific XPON_ONU_* events.  
+8.1.8. Usage: ONU activation state. O1–O9 (the BBF combined O2-3 value is never reported). Telemetry: Every change raises `XPON_ONU_STATE_CHANGE` (`From=O<a>,To=O<b>`). Milestone transitions (leaving O1, falling back to O1, entering O6/O7, leaving O7, entering/leaving O5) also raise the specific `XPON_ONU_*` events.  
 
 8.2. GPON Manager MUST report `VendorID`: identifies the vendor of the ONU.  
 8.2.1. Data Model Name: `Device.XPON.ONU.{i}.ANI.{i}.TC.ONUActivation.VendorID`  
