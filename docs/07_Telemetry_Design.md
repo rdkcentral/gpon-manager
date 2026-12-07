@@ -297,7 +297,8 @@ sequenceDiagram
 
     HAL->>CB: event PhysicalMedia.1.Alarm (LOS active)
     CB->>Map: Map_hal_dml_pm() [DML data lock held] → pm->Alarm.LOS = ACTIVE
-    CB->>Map: next = shadow; Map_hal_dml_alarm(&next) → next.LOS = ACTIVE
+    CB->>Map: next = shadow and call Map_hal_dml_alarm(&next)
+    Map-->>CB: next.LOS = ACTIVE
     CB->>Telem: raise_alarms(&shadow, &next, 1)
     Note over Telem: LOS: INACTIVE → ACTIVE (others unchanged)<br/>format → "RAISED,PM=1"
     Telem->>T2: t2_event_s("XPON_ALARM_LOS", "RAISED,PM=1")
