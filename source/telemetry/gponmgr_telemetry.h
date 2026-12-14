@@ -33,7 +33,7 @@
  *   - xponMgr_telemetry_raise_onu_state(prev, curr)
  *   - xponMgr_telemetry_raise_veip_admin(prev, curr, ifname, veip_instance)
  *
- * See docs/07_Telemetry_Design.md and docs/08_TR181_Telemetry_Reference.md
+ * See docs/07_Architecture_Design.md and docs/08_TR181_Telemetry_Reference.md
  * for details.
  */
 
@@ -184,7 +184,7 @@ int xponMgr_telemetry_raise_alarms(const DML_ALARM *prev,
  *
  * Every change raises XPON_TELEM_ONU_STATE_CHANGE ("From=O<a>,To=O<b>"),
  * followed by the milestone events the (prev -> curr) transition maps to
- * (see docs/07_Telemetry_Design.md §6). Calling with prev == curr raises
+ * (see docs/07_Architecture_Design.md §6). Calling with prev == curr raises
  * nothing.
  *
  * @param prev Previous PLOAM registration state.

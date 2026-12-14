@@ -106,7 +106,7 @@ User story: GPON Manager sends RDK Telemetry 2.0 (T2) events for GPON/XGS-PON ON
 4.2.2. Event Arguments: None. Example: `t2_event_d("XPON_ERROR_HAL_CALL_FAILED", 1)`.  
 4.2.3. Detailed failure conditions, priorities and latch behavior are defined in [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2.5.  
 
-The detailed ONU state-to-event mapping is defined in [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2.6. Common telemetry behavior is defined in [07_Telemetry_Design.md](07_Telemetry_Design.md).
+The detailed ONU state-to-event mapping is defined in [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2.6. Common telemetry behavior is defined in [07_Architecture_Design.md](07_Architecture_Design.md).
 
 ---
 

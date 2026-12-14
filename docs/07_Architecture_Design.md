@@ -1,10 +1,23 @@
-# 07 — GPON Manager Telemetry Design
+# 07 — GPON Manager Architecture and Telemetry Design
 
-**Document:** 07 | **Version:** 1.1 | **Component:** RDK GPON Manager (`rdkgponmanager`)
+**Document:** 07 | **Version:** 1.2 | **Component:** RDK GPON Manager (`rdkgponmanager`)
 **Spec:** [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2 (Telemetry Events) — HTML: [08_TR181_Telemetry_Reference.html](08_TR181_Telemetry_Reference.html)
 **Code:** [`source/telemetry/`](../source/telemetry/)
 
-This document describes the T2 telemetry module of GPON Manager. It deliberately mirrors the EPON Manager design (`rdk-eponmanager/design_docs/07_Telemetry_Design.md`): same API shape, marker naming, priority model, value formats and T2 encoding. Only the GPON-specific producers (PLOAM O-states, ITU-T alarms, VEIP link state machine) differ, plus 4 GPON-only events with no EPON counterpart (ONU state change, emergency-stop cleared, OMCI VEIP admin lock/unlock).
+This is the unified overview of how **GPON Manager**, the vendor **GPON HAL**, **RBUS** and **Telemetry (T2)** work together, using block, sequence, flow and state diagrams, followed by the full T2 telemetry design.
+
+The telemetry module deliberately mirrors the EPON Manager design (`rdk-eponmanager/design_docs/07_Telemetry_Design.md`): same API shape, marker naming, priority model, value formats and T2 encoding. Only the GPON-specific producers (PLOAM O-states, ITU-T alarms, VEIP link state machine) differ, plus 4 GPON-only events (ONU state change, emergency-stop cleared, OMCI VEIP admin lock/unlock).
+
+| Area | Source |
+|---|---|
+| Process start-up | [ssp_main.c](../source/GponManager/ssp_main.c) |
+| HAL subscription and initial config | [gponmgr_controller.c](../source/GponManager/gponmgr_controller.c) |
+| VEIP link state machine | [gponmgr_link_state_machine.c](../source/GponManager/gponmgr_link_state_machine.c) |
+| HAL client, event callbacks | [gponmgr_dml_hal.c](../source/TR-181/middle_layer_src/gponmgr_dml_hal.c) |
+| DML init | [gponmgr_dml_obj.c](../source/TR-181/middle_layer_src/gponmgr_dml_obj.c) |
+| WAN Manager hand-off | [gponmgr_dml_eth_iface.c](../source/TR-181/middle_layer_src/gponmgr_dml_eth_iface.c) |
+| `Device.XPON` RBUS provider | [gponmgr_xpon_rbus.c](../source/TR-181/rbus/gponmgr_xpon_rbus.c), [gponmgr_xpon_tr181.c](../source/TR-181/rbus/tr181/gponmgr_xpon_tr181.c) |
+| Telemetry module | [source/telemetry/](../source/telemetry/) |
 
 ---
 
@@ -40,8 +53,6 @@ This document describes the T2 telemetry module of GPON Manager. It deliberately
 
 ### 2.1 Cross-cutting Telemetry Behaviour
 
-The implementation-wide behaviour previously listed separately in acceptance criteria is part of this design:
-
 * T2 uses component `GponManager` and the `XPON_` marker prefix.
 * `ENABLE_FEATURE_TELEMETRY2_0` controls backend dispatch. Builds without the feature retain the API and log every event as `[T2] <PRIORITY> <marker> [value]`.
 * ONU, alarm and VEIP administrative events are edge-detected only in HAL push callbacks. Polling may update the data model, but it cannot raise or suppress a callback event.
@@ -53,70 +64,69 @@ The implementation-wide behaviour previously listed separately in acceptance cri
 
 ---
 
-## 3. Public API
+## 3. Architecture
 
-Header: [`source/telemetry/gponmgr_telemetry.h`](../source/telemetry/gponmgr_telemetry.h)
+### 3.1 Block Diagram: Layered View
 
-```c
-typedef enum {
-    /* §2.1 ONU activation (PLOAM) */
-    XPON_TELEM_ONU_LOS, XPON_TELEM_ONU_DOWNSTREAM_SIGNAL_DETECTED,
-    XPON_TELEM_ONU_REGISTRATION, XPON_TELEM_ONU_DEREGISTRATION,
-    XPON_TELEM_ONU_EMERGENCY_STOP,
-    /* §2.2 Interface link */
-    XPON_TELEM_INTF_LINK_UP, XPON_TELEM_INTF_LINK_DOWN,
-    XPON_TELEM_PHY_STATUS_UP, XPON_TELEM_PHY_STATUS_DOWN,
-    /* §2.3 PhysicalMedia alarms */
-    XPON_TELEM_ALARM_LOS, XPON_TELEM_ALARM_LOF, XPON_TELEM_ALARM_SF,
-    XPON_TELEM_ALARM_SD, XPON_TELEM_ALARM_LCDG, XPON_TELEM_ALARM_TF,
-    XPON_TELEM_ALARM_SUF, XPON_TELEM_ALARM_MEM, XPON_TELEM_ALARM_DACT,
-    XPON_TELEM_ALARM_DIS, XPON_TELEM_ALARM_MIS, XPON_TELEM_ALARM_PEE,
-    XPON_TELEM_ALARM_RDI, XPON_TELEM_ALARM_ROGUE,
-    /* §2.4 System lifecycle */
-    XPON_TELEM_SYSTEM_INIT_SUCCESS, XPON_TELEM_SYSTEM_INIT_FAILURE,
-    XPON_TELEM_SYSTEM_SHUTDOWN, XPON_TELEM_SYSTEM_HAL_WRONG_PON_MODE,
-    /* §2.5 Errors */
-    XPON_TELEM_ERROR_HAL_CALL_FAILED, XPON_TELEM_ERROR_HAL_EVENT_SUBSCRIBE_FAILED,
-    XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED, XPON_TELEM_ERROR_STATS_COLLECTION_FAILED,
-    XPON_TELEM_ERROR_RBUS_PUBLISH_FAILED, XPON_TELEM_ERROR_RBUS_REGISTER_FAILED,
-    XPON_TELEM_ERROR_STATE_MACHINE_START_FAILED,
-    /* GPON-specific additions (no EPON equivalent) */
-    XPON_TELEM_ONU_STATE_CHANGE, XPON_TELEM_ONU_EMERGENCY_STOP_CLEARED,   /* §2.1 */
-    XPON_TELEM_INTF_ADMIN_LOCK, XPON_TELEM_INTF_ADMIN_UNLOCK,             /* §2.2 */
+How consumers, GPON Manager's interfaces, its core logic and the vendor HAL fit together.
 
-    XPON_TELEM_EVENT_ID_MAX
-} xponMgr_telemetry_event_id_t;
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#E8F0FE','primaryTextColor':'#172554','primaryBorderColor':'#2563EB','lineColor':'#475569','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
+flowchart LR
+    subgraph L1 [Consumers]
+        A1[RBUS clients]
+        A2[CCSP / dmcli<br/>Device.X_RDK_ONT]
+        A3[WAN Manager]
+        A4[T2 daemon / cloud]
+    end
+    subgraph L2 [Interfaces in GPON Manager]
+        B1[RBUS provider<br/>Device.XPON]
+        B2[CCSP DML plugin]
+        B3[WAN hand-off<br/>gponmgr_dml_eth_iface.c]
+        B4[Telemetry API<br/>gponmgr_telemetry.h]
+    end
+    subgraph L3 [Core logic]
+        C1[(GPON_DML_DATA<br/>shared store)]
+        C2[VEIP link<br/>state machine]
+        C3[Controller<br/>subscribe + config]
+    end
+    subgraph L4 [Platform abstraction]
+        D1[HAL client<br/>json_hal_client<br/>eventcb_*]
+    end
+    subgraph L5 [Vendor]
+        E1[GPON HAL<br/>and ONU SoC]
+    end
 
-int xponMgr_telemetry_init(const char *component_name);   /* once, at start-up */
-int xponMgr_telemetry_cleanup(void);                     /* safe if not initialised */
+    A1 <--> B1 --> C1
+    A2 <--> B2 --> C1
+    A3 <--> B3 <--> C2
+    A4 <--> B4
+    C1 <--> D1
+    C2 --> C1
+    C3 --> D1
+    C2 --> B4
+    D1 --> B4
+    D1 <--> E1
 
-int xponMgr_telemetry_raise_simple(xponMgr_telemetry_event_id_t id);
-int xponMgr_telemetry_raise_intf(xponMgr_telemetry_event_id_t id, const char *ifname);
-
-/* Edge-detecting helpers — raise only what changed between prev and curr. */
-int xponMgr_telemetry_raise_alarms(const DML_ALARM *prev, const DML_ALARM *curr,
-                                   ULONG pm_instance);            /* returns #events */
-int xponMgr_telemetry_raise_onu_state(REG_STATE_ENUM prev,
-                                      REG_STATE_ENUM curr);       /* returns #events */
-int xponMgr_telemetry_raise_veip_admin(DML_LOCK_ENUM prev, DML_LOCK_ENUM curr,
-                                       const char *ifname,
-                                       ULONG veip_instance);      /* returns 0/1 */
+    classDef consumer fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef iface fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    classDef core fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef halc fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef vendor fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    class A1,A2,A3,A4 consumer;
+    class B1,B2,B3,B4 iface;
+    class C1,C2,C3 core;
+    class D1 halc;
+    class E1 vendor;
 ```
 
-The GPON-only ids are appended after the EPON-parity ids so existing id values don't change.
+* `GPON_DML_DATA` is the single shared store. HAL callbacks and the link state machine write to it; the RBUS provider and the legacy CCSP `Device.X_RDK_ONT` read from it. Access is serialised with `GponMgrDml_GetData_locked()` / `_release()`.
+* The HAL client is the only component that talks to the vendor HAL.
+* Producers see only the telemetry API (event ids).
 
-| Function | EPON equivalent | Notes |
-|----------|-----------------|-------|
-| `xponMgr_telemetry_init` / `_cleanup` | `eponMgr_telemetry_init` / `_cleanup` | Idempotent. Calls `t2_init()` / `t2_uninit()` when T2 is enabled. |
-| `xponMgr_telemetry_raise_simple` | `eponMgr_telemetry_raise_simple` | Value-less events. |
-| `xponMgr_telemetry_raise_intf` | `eponMgr_telemetry_raise_intf` | `Interface=<ifname>`; NULL/empty reported as `unknown`. |
-| `xponMgr_telemetry_raise_alarms` | `eponMgr_telemetry_raise_alarm` | Takes the whole `DML_ALARM` before/after instead of one HAL alarm record, because the GPON HAL reports alarm *state* rather than alarm *events*. |
-| `xponMgr_telemetry_raise_onu_state` | (inside EPON `controller.c`) | GPON maps PLOAM O-states inside the module, so the mapping is unit-testable. |
-| `xponMgr_telemetry_raise_veip_admin` | — (GPON-only) | OMCI VEIP `Lock`/`Unlock` edge → `XPON_INTF_ADMIN_LOCK/UNLOCK` with `Interface=<ifname>,Veip=<n>`. |
+### 3.2 Block Diagram: Telemetry Module
 
----
-
-## 4. Architecture
+Header: [`source/telemetry/gponmgr_telemetry.h`](../source/telemetry/gponmgr_telemetry.h)
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#E8F0FE','primaryTextColor':'#172554','primaryBorderColor':'#2563EB','lineColor':'#475569','secondaryColor':'#ECFDF5','tertiaryColor':'#FEF3C7','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
@@ -185,6 +195,104 @@ flowchart LR
 
 Build structure: `source/telemetry/` builds `libRdkGponManager_telemetry.la` (noinst), which is linked into the `GponManager` binary together with `$(T2_LIBS)`. It is listed first in `source/Makefile.am` `SUBDIRS`, so it is built before `TR-181` and `GponManager`.
 
+### 3.3 Block Diagram: Threading Model
+
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#ECFDF5','primaryTextColor':'#134E4A','primaryBorderColor':'#0F766E','lineColor':'#0F766E','secondaryColor':'#E0F2FE','tertiaryColor':'#F5F3FF','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
+flowchart TB
+    subgraph proc [GponManager process]
+        MT(main thread<br/>ssp_main.c, DML init, controller init)
+        HEV(JSON-HAL event thread<br/>eventcb_* → Map_hal_dml_* + event shadow)
+        GET(CCSP / RBUS getter threads<br/>X_RDK_ONT + Device.XPON gets → GponHal_get_*)
+        SMT(VEIP link SM thread per VEIP)
+    end
+
+    MT  -- raise_simple --> TELE([gponmgr_telemetry.c<br/>mutex-protected state])
+    HEV -- raise_alarms / raise_onu_state / raise_veip_admin / raise_simple --> TELE
+    GET -- poll failures only: raise_simple STATS_COLLECTION_FAILED / HAL_WRONG_PON_MODE --> TELE
+    SMT -- raise_intf / raise_simple --> TELE
+
+    TELE -- t2_event_s / t2_event_d --> T2(T2 daemon)
+
+    classDef main fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef hal fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    classDef getter fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
+    classDef sm fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef telemetry fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef daemon fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    class MT main;
+    class HEV hal;
+    class GET getter;
+    class SMT sm;
+    class TELE telemetry;
+    class T2 daemon;
+```
+
+* Thread safety comes from the internal `pthread_mutex_t` in `g_state`. The T2 call is made **outside** this lock.
+* The event shadow `g_evt_telem` is only read and written by the `eventcb_*` callbacks while they hold the DML data lock (`GponMgrDml_GetData_locked`). Getter threads never touch it, so polling can't race with or alter event detection.
+* The PHY aggregate counter `g_veip_links_up` has its own mutex. Each per-SM latch is only touched by its own SM thread.
+
+---
+
+## 4. Public API
+
+```c
+typedef enum {
+    /* §2.1 ONU activation (PLOAM) */
+    XPON_TELEM_ONU_LOS, XPON_TELEM_ONU_DOWNSTREAM_SIGNAL_DETECTED,
+    XPON_TELEM_ONU_REGISTRATION, XPON_TELEM_ONU_DEREGISTRATION,
+    XPON_TELEM_ONU_EMERGENCY_STOP,
+    /* §2.2 Interface link */
+    XPON_TELEM_INTF_LINK_UP, XPON_TELEM_INTF_LINK_DOWN,
+    XPON_TELEM_PHY_STATUS_UP, XPON_TELEM_PHY_STATUS_DOWN,
+    /* §2.3 PhysicalMedia alarms */
+    XPON_TELEM_ALARM_LOS, XPON_TELEM_ALARM_LOF, XPON_TELEM_ALARM_SF,
+    XPON_TELEM_ALARM_SD, XPON_TELEM_ALARM_LCDG, XPON_TELEM_ALARM_TF,
+    XPON_TELEM_ALARM_SUF, XPON_TELEM_ALARM_MEM, XPON_TELEM_ALARM_DACT,
+    XPON_TELEM_ALARM_DIS, XPON_TELEM_ALARM_MIS, XPON_TELEM_ALARM_PEE,
+    XPON_TELEM_ALARM_RDI, XPON_TELEM_ALARM_ROGUE,
+    /* §2.4 System lifecycle */
+    XPON_TELEM_SYSTEM_INIT_SUCCESS, XPON_TELEM_SYSTEM_INIT_FAILURE,
+    XPON_TELEM_SYSTEM_SHUTDOWN, XPON_TELEM_SYSTEM_HAL_WRONG_PON_MODE,
+    /* §2.5 Errors */
+    XPON_TELEM_ERROR_HAL_CALL_FAILED, XPON_TELEM_ERROR_HAL_EVENT_SUBSCRIBE_FAILED,
+    XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED, XPON_TELEM_ERROR_STATS_COLLECTION_FAILED,
+    XPON_TELEM_ERROR_RBUS_PUBLISH_FAILED, XPON_TELEM_ERROR_RBUS_REGISTER_FAILED,
+    XPON_TELEM_ERROR_STATE_MACHINE_START_FAILED,
+    /* GPON-specific additions (no EPON equivalent) */
+    XPON_TELEM_ONU_STATE_CHANGE, XPON_TELEM_ONU_EMERGENCY_STOP_CLEARED,   /* §2.1 */
+    XPON_TELEM_INTF_ADMIN_LOCK, XPON_TELEM_INTF_ADMIN_UNLOCK,             /* §2.2 */
+
+    XPON_TELEM_EVENT_ID_MAX
+} xponMgr_telemetry_event_id_t;
+
+int xponMgr_telemetry_init(const char *component_name);   /* once, at start-up */
+int xponMgr_telemetry_cleanup(void);                     /* safe if not initialised */
+
+int xponMgr_telemetry_raise_simple(xponMgr_telemetry_event_id_t id);
+int xponMgr_telemetry_raise_intf(xponMgr_telemetry_event_id_t id, const char *ifname);
+
+/* Edge-detecting helpers — raise only what changed between prev and curr. */
+int xponMgr_telemetry_raise_alarms(const DML_ALARM *prev, const DML_ALARM *curr,
+                                   ULONG pm_instance);            /* returns #events */
+int xponMgr_telemetry_raise_onu_state(REG_STATE_ENUM prev,
+                                      REG_STATE_ENUM curr);       /* returns #events */
+int xponMgr_telemetry_raise_veip_admin(DML_LOCK_ENUM prev, DML_LOCK_ENUM curr,
+                                       const char *ifname,
+                                       ULONG veip_instance);      /* returns 0/1 */
+```
+
+The GPON-only ids are appended after the EPON-parity ids so existing id values don't change.
+
+| Function | EPON equivalent | Notes |
+|----------|-----------------|-------|
+| `xponMgr_telemetry_init` / `_cleanup` | `eponMgr_telemetry_init` / `_cleanup` | Idempotent. Calls `t2_init()` / `t2_uninit()` when T2 is enabled. |
+| `xponMgr_telemetry_raise_simple` | `eponMgr_telemetry_raise_simple` | Value-less events. |
+| `xponMgr_telemetry_raise_intf` | `eponMgr_telemetry_raise_intf` | `Interface=<ifname>`; NULL/empty reported as `unknown`. |
+| `xponMgr_telemetry_raise_alarms` | `eponMgr_telemetry_raise_alarm` | Takes the whole `DML_ALARM` before/after instead of one HAL alarm record, because the GPON HAL reports alarm *state* rather than alarm *events*. |
+| `xponMgr_telemetry_raise_onu_state` | (inside EPON `controller.c`) | GPON maps PLOAM O-states inside the module, so the mapping is unit-testable. |
+| `xponMgr_telemetry_raise_veip_admin` | — (GPON-only) | OMCI VEIP `Lock`/`Unlock` edge → `XPON_INTF_ADMIN_LOCK/UNLOCK` with `Interface=<ifname>,Veip=<n>`. |
+
 ---
 
 ## 5. Internal Components
@@ -234,6 +342,47 @@ The backend matches EPON `t2_send()` line for line apart from the logging macro.
 ### 5.5 Dispatcher
 
 `dispatch(id, ctx)`: `lookup` → check `initialized` under `g_state.mtx` → `format_value` → `t2_send`. The mutex only guards the `initialized` flag and the component name. Formatting and the T2 call run outside the lock.
+
+### 5.6 Flow Diagram: Telemetry Event Pipeline
+
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#E8F0FE','primaryTextColor':'#172554','primaryBorderColor':'#2563EB','lineColor':'#475569','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
+flowchart TD
+    S([Producer: HAL callback, state machine,<br/>lifecycle or error path]) --> K{Which API?}
+    K -- "raise_simple / raise_intf" --> L
+    K -- raise_alarms --> ALM[Compare 14 alarm fields<br/>prev vs curr]
+    K -- raise_onu_state --> ONU[map_onu_state prev, curr<br/>0 to 3 events]
+    K -- raise_veip_admin --> VP[Compare Lock / Unlock<br/>prev vs curr]
+    ALM --> CH{Any change?}
+    ONU --> CH
+    VP --> CH
+    CH -- No --> X([Nothing sent or logged])
+    CH -- Yes --> L[dispatch id, ctx<br/>lookup descriptor]
+    L --> OK{id valid and<br/>module initialised?}
+    OK -- No --> DROP([Dropped safely<br/>before init or after cleanup])
+    OK -- Yes --> F[Format value<br/>NONE / Interface= / RAISED,PM= / From=,To= / Veip=]
+    F --> LOG[Log T2 PRIORITY marker value]
+    LOG --> T2ON{ENABLE_FEATURE_<br/>TELEMETRY2_0?}
+    T2ON -- No --> END1([Log-only build])
+    T2ON -- Yes --> V{Value empty?}
+    V -- Yes --> D1["t2_event_d(marker, 1)"]
+    V -- No --> D2["t2_event_s(marker, value)"]
+    D1 --> R{T2ERROR?}
+    D2 --> R
+    R -- OK --> END2([Delivered to T2 daemon])
+    R -- Error --> W[Log warning, return -1<br/>never fails the producer]
+
+    classDef start fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef step fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef decision fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef ok fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
+    classDef bad fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    class S start;
+    class ALM,ONU,VP,L,F,LOG,D1,D2 step;
+    class K,CH,OK,T2ON,V,R decision;
+    class END1,END2 ok;
+    class X,DROP,W bad;
+```
 
 ---
 
@@ -294,7 +443,61 @@ Examples (all covered by the unit test; SC = STATE_CHANGE): O1→O5 = SC + DSD +
 
 ## 7. Sequence Diagrams
 
-### 7.1 Normal Event (VEIP link up)
+### 7.1 Start-up and Initialisation
+
+How GPON Manager comes up: telemetry, HAL, event subscriptions and the RBUS provider.
+
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#DBEAFE','actorBorder':'#2563EB','actorTextColor':'#172554','actorLineColor':'#60A5FA','signalColor':'#1E40AF','signalTextColor':'#172554','labelBoxBkgColor':'#EFF6FF','labelBoxBorderColor':'#60A5FA','labelTextColor':'#172554','noteBkgColor':'#E0F2FE','noteBorderColor':'#0284C7','noteTextColor':'#0C4A6E','activationBkgColor':'#BFDBFE','activationBorderColor':'#2563EB'}}}%%
+sequenceDiagram
+    autonumber
+    box rgb(219, 234, 254) Process
+        participant SSP as ssp_main
+        participant DML as DML init<br/>gponmgr_dml_obj
+    end
+    box rgb(237, 233, 254) Telemetry
+        participant T as Telemetry
+    end
+    box rgb(204, 251, 241) HAL side
+        participant HC as HAL client
+        participant CT as Controller
+        participant HAL as GPON HAL (vendor)
+    end
+    box rgb(254, 243, 199) RBUS
+        participant RB as RBUS provider
+        participant RBD as RBUS daemon
+    end
+
+    SSP->>T: xponMgr_telemetry_init("GponManager")
+    SSP->>SSP: cmd_dispatch('e'), engage CCSP bus, Cdm_Init
+    SSP->>DML: GponMgrDml_Initialize()
+    DML->>DML: GponMgrDml_DataInit (defaults)
+    DML->>HC: GponHal_Init()
+    HC->>HAL: json_hal_client_init / run, wait until ready
+    HAL-->>HC: ready
+    DML->>HC: GponHal_get_init_data()
+    HC->>HAL: bulk get (PM, VEIP, Ploam, Omci, Gtc, Gem, Tr69)
+    HAL-->>HC: values
+    HC->>HC: map into GPON_DML_DATA
+    DML->>CT: GponMgr_InternalControlInit, GponMgr_Controller_Init()
+    CT->>HC: GponHal_Event_Subscribe (PM status, 14 PM alarms,<br/>VEIP admin and oper state, Ploam RegistrationState)
+    HC->>HAL: subscribe, ON_CHANGE
+    CT->>HC: GponHal_send_config()
+    HC->>HAL: set initial configuration
+    DML->>RB: GponMgrXponRbus_Init()
+    RB->>RBD: rbus_open("GponManager.XPON")
+    RB->>RBD: rbus_regDataElements, register Device.XPON tables and rows
+    alt any init step fails
+        DML->>T: SYSTEM_INIT_FAILURE
+    else RBUS register fails (non-fatal)
+        DML->>T: ERROR_RBUS_REGISTER_FAILED
+        Note over DML: legacy Device.X_RDK_ONT remains available
+    else success
+        DML->>T: SYSTEM_INIT_SUCCESS
+    end
+```
+
+### 7.2 Normal Event (VEIP link up) — telemetry detail
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#DBEAFE','actorBorder':'#2563EB','actorTextColor':'#172554','actorLineColor':'#60A5FA','signalColor':'#1E40AF','signalTextColor':'#172554','labelBoxBkgColor':'#EFF6FF','labelBoxBorderColor':'#60A5FA','labelTextColor':'#172554','noteBkgColor':'#E0F2FE','noteBorderColor':'#0284C7','noteTextColor':'#0C4A6E','activationBkgColor':'#BFDBFE','activationBorderColor':'#2563EB'}}}%%
@@ -323,7 +526,7 @@ sequenceDiagram
     Telem->>T2D: t2_event_d("XPON_PHY_STATUS_UP", 1)
 ```
 
-### 7.2 Alarm (RAISED / CLEARED)
+### 7.3 Alarm (RAISED / CLEARED)
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#FEF3C7','actorBorder':'#D97706','actorTextColor':'#78350F','actorLineColor':'#F59E0B','signalColor':'#92400E','signalTextColor':'#451A03','labelBoxBkgColor':'#FFFBEB','labelBoxBorderColor':'#F59E0B','labelTextColor':'#78350F','noteBkgColor':'#FFF7ED','noteBorderColor':'#EA580C','noteTextColor':'#7C2D12','activationBkgColor':'#FED7AA','activationBorderColor':'#EA580C'}}}%%
@@ -355,7 +558,7 @@ sequenceDiagram
     CB->>CB: shadow = next
 ```
 
-### 7.3 ONU State Change
+### 7.4 ONU State Change
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#EDE9FE','actorBorder':'#7C3AED','actorTextColor':'#4C1D95','actorLineColor':'#A78BFA','signalColor':'#5B21B6','signalTextColor':'#3B0764','labelBoxBkgColor':'#F5F3FF','labelBoxBorderColor':'#8B5CF6','labelTextColor':'#4C1D95','noteBkgColor':'#FAF5FF','noteBorderColor':'#9333EA','noteTextColor':'#581C87','activationBkgColor':'#DDD6FE','activationBorderColor':'#7C3AED'}}}%%
@@ -373,17 +576,23 @@ sequenceDiagram
     box rgb(254, 226, 226) T2 backend
         participant T2 as T2 daemon
     end
+    box rgb(220, 252, 231) RBUS provider
+        participant RBP as Device.XPON HAL cache
+    end
 
     HAL->>CB: event Ploam.RegistrationState = O1 (event shadow O5)
+    CB->>CB: lock DML data, seed shadow on first event
     CB->>CB: Map_hal_dml_ploam() → DML O1
     CB->>Telem: raise_onu_state(O5, O1)
     Note over Telem: map_onu_state → [STATE_CHANGE, LOS, DEREGISTRATION]
     Telem->>T2: t2_event_s("XPON_ONU_STATE_CHANGE", "From=O5,To=O1")
     Telem->>T2: t2_event_d("XPON_ONU_LOS", 1)
     Telem->>T2: t2_event_d("XPON_ONU_DEREGISTRATION", 1)
+    CB->>RBP: GponMgrXponTr181_InvalidateCache()
+    CB->>CB: shadow = O1, release DML data
 ```
 
-### 7.4 Error Event (latched)
+### 7.5 Error Event (latched)
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#FEE2E2','actorBorder':'#DC2626','actorTextColor':'#7F1D1D','actorLineColor':'#F87171','signalColor':'#991B1B','signalTextColor':'#450A0A','labelBoxBkgColor':'#FEF2F2','labelBoxBorderColor':'#EF4444','labelTextColor':'#7F1D1D','noteBkgColor':'#FFF1F2','noteBorderColor':'#E11D48','noteTextColor':'#881337','activationBkgColor':'#FECACA','activationBorderColor':'#DC2626'}}}%%
@@ -406,50 +615,173 @@ sequenceDiagram
     SM->>SM: publish succeeds → latch re-armed
 ```
 
----
+### 7.6 Link Up and WAN Manager Hand-off
 
-## 8. Threading Model
+The end-to-end link path: HAL push events, the VEIP state machine, the hand-off to WAN Manager, and the telemetry raised along the way.
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#ECFDF5','primaryTextColor':'#134E4A','primaryBorderColor':'#0F766E','lineColor':'#0F766E','secondaryColor':'#E0F2FE','tertiaryColor':'#F5F3FF','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
-flowchart TB
-    subgraph proc [GponManager process]
-        MT(main thread<br/>ssp_main.c, DML init, controller init)
-        HEV(JSON-HAL event thread<br/>eventcb_* → Map_hal_dml_* + event shadow)
-        GET(CCSP / RBUS getter threads<br/>X_RDK_ONT + Device.XPON gets → GponHal_get_*)
-        SMT(VEIP link SM thread per VEIP)
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#CCFBF1','actorBorder':'#0F766E','actorTextColor':'#134E4A','actorLineColor':'#2DD4BF','signalColor':'#0F766E','signalTextColor':'#134E4A','labelBoxBkgColor':'#F0FDFA','labelBoxBorderColor':'#14B8A6','labelTextColor':'#134E4A','noteBkgColor':'#ECFDF5','noteBorderColor':'#059669','noteTextColor':'#064E3B','activationBkgColor':'#99F6E4','activationBorderColor':'#0F766E'}}}%%
+sequenceDiagram
+    autonumber
+    box rgb(224, 242, 254) Vendor
+        participant HAL as GPON HAL
+    end
+    box rgb(219, 234, 254) GPON Manager
+        participant CB as eventcb_Veip*
+        participant D as GPON_DML_DATA
+        participant SM as VEIP link SM thread
+        participant ETH as WAN hand-off
+        participant T as Telemetry
+    end
+    box rgb(254, 243, 199) WAN
+        participant WM as WAN Manager
     end
 
-    MT  -- raise_simple --> TELE([gponmgr_telemetry.c<br/>mutex-protected state])
-    HEV -- raise_alarms / raise_onu_state / raise_veip_admin / raise_simple --> TELE
-    GET -- poll failures only: raise_simple STATS_COLLECTION_FAILED / HAL_WRONG_PON_MODE --> TELE
-    SMT -- raise_intf / raise_simple --> TELE
+    HAL-->>CB: VEIP AdministrativeState = Unlock
+    CB->>D: map value, edge-detect against shadow
+    CB->>T: raise_veip_admin → XPON_INTF_ADMIN_UNLOCK
+    CB->>SM: GponMgr_Link_StateMachine_Start(veip)
+    Note over SM: state = GSM_LINK_DOWN, loop every 500 ms
 
-    TELE -- t2_event_s / t2_event_d --> T2(T2 daemon)
+    HAL-->>CB: VEIP OperationalState = Up
+    CB->>D: update OperationalState
 
-    classDef main fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
-    classDef hal fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
-    classDef getter fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
-    classDef sm fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
-    classDef telemetry fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
-    classDef daemon fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
-    class MT main;
-    class HEV hal;
-    class GET getter;
-    class SMT sm;
-    class TELE telemetry;
-    class T2 daemon;
+    loop every 500 ms
+        SM->>D: lock, read VEIP admin, oper state, PM alarm LOS
+        alt admin Unlock and oper Up and no LOS
+            SM->>HAL: GponHal_get_veip (refresh)
+            SM->>ETH: CosaDmlGponSetPhyStatusForWanManager(Up)
+            ETH->>WM: set BaseInterfaceStatus / Phy status = Up (CCSP)
+            WM-->>ETH: ok
+            SM->>T: INTF_LINK_UP (Interface=ifname)
+            SM->>T: PHY_STATUS_UP (first VEIP up only)
+            Note over SM: state = GSM_LINK_UP
+        else not ready
+            Note over SM: stay GSM_LINK_DOWN
+        end
+    end
+
+    HAL-->>CB: LOS alarm raised or VEIP down or Lock
+    SM->>ETH: SetPhyStatusForWanManager(Down)
+    ETH->>WM: Phy status = Down
+    SM->>T: INTF_LINK_DOWN
+    SM->>T: PHY_STATUS_DOWN (last VEIP down only)
+    Note over WM: fails over to the next WAN
 ```
 
-* Thread safety comes from the internal `pthread_mutex_t` in `g_state`. The T2 call is made **outside** this lock.
-* The event shadow `g_evt_telem` is only read and written by the `eventcb_*` callbacks while they hold the DML data lock (`GponMgrDml_GetData_locked`). Getter threads never touch it, so polling can't race with or alter event detection.
-* The PHY aggregate counter `g_veip_links_up` has its own mutex. Each per-SM latch is only touched by its own SM thread.
+The diagram shows the `WAN_MANAGER_UNIFICATION_ENABLED` build. Without that flag, the state machine instead adds and enables (or disables) the gateway Ethernet interface through `Gponmgr_eth_addInterface` / `Gponmgr_eth_setEnableInterface`.
+
+### 7.7 RBUS `Device.XPON` Get with HAL Cache
+
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','actorBkg':'#DCFCE7','actorBorder':'#16A34A','actorTextColor':'#14532D','actorLineColor':'#4ADE80','signalColor':'#166534','signalTextColor':'#14532D','labelBoxBkgColor':'#F0FDF4','labelBoxBorderColor':'#22C55E','labelTextColor':'#14532D','noteBkgColor':'#ECFDF5','noteBorderColor':'#059669','noteTextColor':'#064E3B','activationBkgColor':'#BBF7D0','activationBorderColor':'#16A34A'}}}%%
+sequenceDiagram
+    autonumber
+    box rgb(224, 242, 254) Client
+        participant C as RBUS client
+        participant RBD as RBUS daemon
+    end
+    box rgb(220, 252, 231) GPON Manager
+        participant P as RBUS provider<br/>gponmgr_xpon_tr181
+        participant D as GPON_DML_DATA
+        participant HC as HAL client
+        participant T as Telemetry
+    end
+    box rgb(254, 226, 226) Vendor
+        participant HAL as GPON HAL
+    end
+
+    C->>RBD: rbus_get("Device.XPON.ONU.1.ANI.1.Status")
+    RBD->>P: xpon_ani_get_handler
+    P->>D: lock DML data
+    alt cached HAL table older than 10 s
+        P->>HC: GponHal_get_pm / get_veip / ...
+        HC->>HAL: JSON-HAL get
+        alt HAL read fails
+            HC->>T: ERROR_STATS_COLLECTION_FAILED (once per failure streak)
+        else ok
+            HAL-->>HC: values
+            HC->>D: map into DML data
+        end
+        P->>P: store cache timestamp
+    else cache fresh
+        Note over P: reuse DML data
+    end
+    P->>P: fill rbusValue from DML data
+    P->>D: release
+    P-->>RBD: value
+    RBD-->>C: value
+    Note over P,T: polling never raises state events
+```
 
 ---
 
-## 9. State Machines
+## 8. Flow and State Diagrams
 
-### 9.1 Alarm Raised / Cleared
+### 8.1 Flow Diagram: HAL Event Handling and Shadow Edge Detection
+
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','primaryColor':'#E8F0FE','primaryTextColor':'#172554','primaryBorderColor':'#2563EB','lineColor':'#475569','clusterBkg':'#F8FAFC','clusterBorder':'#94A3B8'}}}%%
+flowchart TD
+    A([HAL pushes event on change]) --> B["eventcb_*(msg, len)"]
+    B --> C{get_event_param OK?}
+    C -- No --> E1[XPON_ERROR_HAL_EVENT_PARSE_FAILED]
+    C -- Yes --> D[Lock GPON_DML_DATA]
+    D --> S{Shadow g_evt_telem<br/>seeded?}
+    S -- No --> S1[Seed shadow from current DML value<br/>restart does not replay old state]
+    S -- Yes --> M
+    S1 --> M[Map_hal_dml_*: update DML]
+    M --> OKM{Mapping OK?}
+    OKM -- No --> REL
+    OKM -- Yes --> EDGE[Raise telemetry using<br/>shadow prev vs DML curr]
+    EDGE --> INV[Invalidate RBUS HAL cache]
+    INV --> SH[Update shadow = curr]
+    SH --> ADM{VEIP admin = Unlock?}
+    ADM -- Yes --> SMS[Start link state machine]
+    ADM -- No --> REL
+    SMS --> REL[Release GPON_DML_DATA]
+    E1 --> Z([End])
+    REL --> Z
+
+    classDef start fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef step fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:2px;
+    classDef decision fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef telem fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef bad fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    classDef done fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px;
+    class A start;
+    class B,D,S1,M,INV,SMS,REL step;
+    class C,S,OKM,ADM decision;
+    class EDGE,SH telem;
+    class E1 bad;
+    class Z done;
+```
+
+The shadow is updated only by events. A TR-181 poll that sees a change first therefore cannot swallow the telemetry event.
+
+### 8.2 VEIP Link State Machine
+
+```mermaid
+%%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','lineColor':'#475569','primaryColor':'#F8FAFC','primaryTextColor':'#0F172A','primaryBorderColor':'#64748B'}}}%%
+stateDiagram-v2
+    classDef down fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    classDef up fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:3px;
+    classDef exit fill:#F1F5F9,stroke:#64748B,color:#0F172A,stroke-width:2px;
+
+    [*] --> GSM_LINK_DOWN: Start
+    GSM_LINK_DOWN --> GSM_LINK_UP: admin Unlock and oper Up and no PM LOS<br/>Phy Up to WAN Manager
+    GSM_LINK_DOWN --> Exit: admin not Unlock
+    GSM_LINK_UP --> GSM_LINK_DOWN: admin Lock, oper not Up or PM LOS<br/>Phy Down to WAN Manager
+    Exit --> [*]
+
+    class GSM_LINK_DOWN down
+    class GSM_LINK_UP up
+    class Exit exit
+```
+
+If the hand-off to WAN Manager fails, the state machine stays in its current state and retries on the next 500 ms loop. `XPON_ERROR_RBUS_PUBLISH_FAILED` is sent once per failure streak.
+
+### 8.3 Alarm Raised / Cleared
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','lineColor':'#475569','primaryColor':'#F8FAFC','primaryTextColor':'#0F172A','primaryBorderColor':'#64748B'}}}%%
@@ -469,7 +801,7 @@ stateDiagram-v2
 
 The HAL owns the alarm state. The DML keeps the last value from any source (event or poll); the event shadow keeps the last *pushed* value; the telemetry module is **stateless** and forwards each edge between shadow and pushed value as one T2 event. Transitions come only from HAL alarm events.
 
-### 9.2 Failure Latch (STATS / PUBLISH / WRONG_PON_MODE)
+### 8.4 Failure Latch (STATS / PUBLISH / WRONG_PON_MODE)
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables': {'fontFamily':'Inter, sans-serif','lineColor':'#475569','primaryColor':'#F8FAFC','primaryTextColor':'#0F172A','primaryBorderColor':'#64748B'}}}%%
@@ -489,7 +821,7 @@ stateDiagram-v2
 
 ---
 
-## 10. Error Handling
+## 9. Error Handling
 
 | Failure | Behaviour |
 |---------|-----------|
@@ -503,7 +835,7 @@ stateDiagram-v2
 
 ---
 
-## 11. Build & Enablement
+## 10. Build & Enablement
 
 `configure.ac`:
 
@@ -533,7 +865,7 @@ T2 report profiles must list the `XPON_*` markers (component `GponManager`, `"us
 
 ---
 
-## 12. Verification
+## 11. Verification
 
 | Check | Result |
 |-------|--------|
@@ -544,7 +876,7 @@ T2 report profiles must list the `XPON_*` markers (component `GponManager`, `"us
 
 ---
 
-## 13. Known Limitations
+## 12. Known Limitations
 
 * `XPON_SYSTEM_SHUTDOWN` isn't raised in daemon mode (SIGTERM). GPON Manager has no shutdown hook on that path; by design this event is limited to the graceful `q` path.
 * Telemetry is event-driven, so data the HAL never pushes (e.g. `Ploam.MicErrors` / `Omci.MicErrors`, PM counters) raises no events. T2 profiles can still report those values by polling the TR-181 parameters directly.

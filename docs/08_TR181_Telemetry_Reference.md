@@ -765,4 +765,4 @@ Broadcom-only diagnostic candidates such as GEM allocation ID, WAN/TC status and
 - ITU-T G.984.3 (GPON TC), G.987.3 (XG-PON TC), G.9807.1 (XGS-PON), G.989.3 (NG-PON2) — activation states and alarms
 - RDK T2 Telemetry Framework (`telemetry_busmessage_sender.h`)
 - GPON Manager data model `config/RdkGponManager.xml`
-- GPON telemetry design `docs/07_Telemetry_Design.md`
+- GPON architecture and telemetry design `docs/07_Architecture_Design.md`
