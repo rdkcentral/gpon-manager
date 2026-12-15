@@ -1,7 +1,7 @@
 # 07 — GPON Manager Architecture and Telemetry Design
 
 **Document:** 07 | **Version:** 1.2 | **Component:** RDK GPON Manager (`rdkgponmanager`)
-**Spec:** [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2 (Telemetry Events) — HTML: [08_TR181_Telemetry_Reference.html](08_TR181_Telemetry_Reference.html)
+**Spec:** [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) §2 (Telemetry Events)
 **Code:** [`source/telemetry/`](../source/telemetry/)
 
 This is the unified overview of how **GPON Manager**, the vendor **GPON HAL**, **RBUS** and **Telemetry (T2)** work together, using block, sequence, flow and state diagrams, followed by the full T2 telemetry design.
@@ -890,7 +890,7 @@ T2 report profiles must list the `XPON_*` markers (component `GponManager`, `"us
 
 ## References
 
-* [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) / [.html](08_TR181_Telemetry_Reference.html) — TR-181 parameters and telemetry event spec.
+* [08_TR181_Telemetry_Reference.md](08_TR181_Telemetry_Reference.md) — TR-181 parameters and telemetry event spec.
 * [README.md](README.md) — documentation index.
 * EPON Manager `design_docs/07_Telemetry_Design.md` — reference design this module mirrors.
 * ITU-T G.984.3, G.987.3, G.9807.1, G.989.3 — ONU activation states and alarm taxonomy.

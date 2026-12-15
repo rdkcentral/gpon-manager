@@ -2,8 +2,6 @@
 
 **Document:** 08 | **Version:** 1.3 | **Date:** October 29, 2026 | **Component:** RDK GPON Manager (`rdkgponmanager`)
 
-> An HTML version of this document with the same content, styled for printing, is in [08_TR181_Telemetry_Reference.html](08_TR181_Telemetry_Reference.html).
-
 ## Table of Contents
 
 1. [TR-181 Data Model Parameters](#1-tr-181-data-model-parameters)
