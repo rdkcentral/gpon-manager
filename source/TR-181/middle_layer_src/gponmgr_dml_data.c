@@ -18,6 +18,7 @@
 */
 
 
+#include <time.h>
 #include "gponmgr_dml_data.h"
 
 
@@ -156,6 +157,7 @@ void GponMgrDml_SetDefaultPhyMedia(DML_PHY_MEDIA_CTRL_T* gponPhyMediaData)
         memset(gponPhyMedia->ModuleVersion, 0, 256);
         memset(gponPhyMedia->ModuleFirmwareVersion, 0, 256);
         gponPhyMedia->PonMode = GPON;
+        gponPhyMedia->PonModeValid = false;
         gponPhyMedia->Connector = LC;
         gponPhyMedia->NominalBitRateDownstream = 0;
         gponPhyMedia->NominalBitRateUpstream = 0;
@@ -163,9 +165,10 @@ void GponMgrDml_SetDefaultPhyMedia(DML_PHY_MEDIA_CTRL_T* gponPhyMediaData)
         gponPhyMedia->Enable = false;
 #endif
         gponPhyMedia->Status = NotPresent;
+        gponPhyMedia->StatusChangeTime = GponMgrDml_GetMonotonicSeconds();
         gponPhyMedia->RedundancyState = Active;
 #if defined(WAN_MANAGER_UNIFICATION_ENABLED)
-        memset(gponPhyMedia->Alias, 0, 256);
+        memset(gponPhyMedia->Alias, 0, sizeof(gponPhyMedia->Alias));
         gponPhyMedia->LastChange = 0;
         memset(gponPhyMedia->LowerLayers, 0, 256);
         gponPhyMedia->Upstream = false;
@@ -316,6 +319,7 @@ void GponMgrDml_SetDefaultVeip(DML_VEIP_CTRL_T* gponVeipData)
         gponVeip->MeId = 0;
         gponVeip->AdministrativeState = Lock;
         gponVeip->OperationalState = veip_Unknown;
+        gponVeip->LastChangeTime = GponMgrDml_GetMonotonicSeconds();
         memset(gponVeip->InterDomainName, 0, 25);
         memset(gponVeip->InterfaceName, 0, 256);
         
@@ -454,6 +458,18 @@ ANSC_STATUS GponMgrDml_addGem(DML_GEM_LIST_T* gponGemList, int gem_index)
     }    
    
     return result;  
+}
+
+/**
+ * @brief Seconds from CLOCK_MONOTONIC, immune to NTP/wall-clock jumps.
+ * @return Monotonic time in seconds.
+ */
+ULONG GponMgrDml_GetMonotonicSeconds(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (ULONG)now.tv_sec;
 }
 
 ANSC_STATUS GponMgrDml_addVeip(DML_VEIP_LIST_T* gponVeipList, int veip_index)

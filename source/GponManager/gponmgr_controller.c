@@ -20,9 +20,13 @@
 #include "gponmgr_controller.h"
 #include "gponmgr_link_state_machine.h"
 #include "gponmgr_dml_hal.h"
+#include "gponmgr_telemetry.h"
 
-
-
+/* Alarm leaves allowed by subscribeEventSupportedList in the GPON HAL schema. */
+static const char* const k_pm_alarm_leaves[] = {
+    "RDI", "PEE", "LOS", "LOF", "DACT", "DIS", "MIS",
+    "MEM", "SUF", "SD", "SF", "LCDG", "TF", "ROGUE"
+};
 
 ANSC_STATUS GponMgr_subscribe_hal_events(void)
 {
@@ -33,8 +37,10 @@ ANSC_STATUS GponMgr_subscribe_hal_events(void)
     GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
     if(pGponDmlData != NULL)
     {
-        //PM
-        for(idx = 0; idx < pGponDmlData->gpon.PhysicalMedia.ulQuantity; idx++)
+        //PM: subscribe rows reported by the HAL; slots are indexed by HAL instance, so scan them all.
+        //An empty PM table must not block the VEIP and PLOAM subscriptions.
+        ret = ANSC_STATUS_SUCCESS;
+        for(idx = 0; idx < GPON_DATA_MAX_PM; idx++)
         {
             DML_PHY_MEDIA_CTRL_T* pGponData = pGponDmlData->gpon.PhysicalMedia.pdata[idx];
             if(pGponData!= NULL)
@@ -50,11 +56,18 @@ ANSC_STATUS GponMgr_subscribe_hal_events(void)
                     break;
                 }
 
-                sprintf(strName, GPON_HAL_PM_ALARM, pGponPhy->uInstanceNumber);
-                ret = GponHal_Event_Subscribe(&eventcb_PhysicalMediaAlarmsAll, strName, JSON_SUBSCRIBE_ON_CHANGE);
+                for(size_t a = 0; a < sizeof(k_pm_alarm_leaves) / sizeof(k_pm_alarm_leaves[0]); a++)
+                {
+                    snprintf(strName, sizeof(strName), GPON_HAL_PM_ALARM, pGponPhy->uInstanceNumber, k_pm_alarm_leaves[a]);
+                    ret = GponHal_Event_Subscribe(&eventcb_PhysicalMediaAlarmsAll, strName, JSON_SUBSCRIBE_ON_CHANGE);
+                    if(ret != ANSC_STATUS_SUCCESS)
+                    {
+                        CcspTraceError(("%s %d - Failed to subscribe to %s\n", __FUNCTION__, __LINE__, strName ));
+                        break;
+                    }
+                }
                 if(ret != ANSC_STATUS_SUCCESS)
                 {
-                    CcspTraceError(("%s %d - Failed to subscribe to %s\n", __FUNCTION__, __LINE__, strName ));
                     break;
                 }
             }
@@ -97,6 +110,11 @@ ANSC_STATUS GponMgr_subscribe_hal_events(void)
 
 
         GponMgrDml_GetData_release(pGponDmlData);
+    }
+
+    if (ret != ANSC_STATUS_SUCCESS)
+    {
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_SUBSCRIBE_FAILED);
     }
 
     return ret;

@@ -29,6 +29,7 @@
 
 #include "gpon_apis.h"
 #include "gponmgr_dml_hal_param.h"
+#include "gponmgr_telemetry.h"
 
 
 
@@ -155,6 +156,11 @@ ANSC_STATUS Map_hal_dml_alarm(DML_ALARM* pGponAlarm, char* ParamName, char* pVal
         pGponAlarm->ROGUE = strstr(pValue, "Active")?ACTIVE:INACTIVE;
         retStatus = ANSC_STATUS_SUCCESS;
     }
+    else if (strstr(ParamName, "LODS"))
+    {
+        /* Reported by the unified HAL; no DML field yet. */
+        retStatus = ANSC_STATUS_SUCCESS;
+    }
     
     if(retStatus == ANSC_STATUS_FAILURE)
     {
@@ -177,7 +183,7 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
         return retStatus;
     }
     gpon_hal_get_pm_index(ParamName, &hal_index);    
-    if(hal_index <= 0)
+    if(hal_index <= 0 || hal_index > GPON_DATA_MAX_PM)
     {
         AnscTraceError(("%s:%d:: Invalid index ParamName[%s]\n", __FUNCTION__, __LINE__, ParamName));
         return ANSC_STATUS_FAILURE;
@@ -206,22 +212,22 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
     
     if( strstr(ParamName, "ModuleVendor"))
     {
-        strncpy(pPhyMedia->ModuleVendor,pValue,strlen(pValue)+1);
+        snprintf(pPhyMedia->ModuleVendor, sizeof(pPhyMedia->ModuleVendor), "%s", pValue);
         retStatus = ANSC_STATUS_SUCCESS;
     }
     else if( strstr(ParamName, "ModuleName"))
     {
-        strncpy(pPhyMedia->ModuleName,pValue,strlen(pValue)+1);
+        snprintf(pPhyMedia->ModuleName, sizeof(pPhyMedia->ModuleName), "%s", pValue);
         retStatus = ANSC_STATUS_SUCCESS;
     }
     else if( strstr(ParamName, "ModuleVersion"))
     {
-        strncpy(pPhyMedia->ModuleVersion, pValue,strlen(pValue)+1);
+        snprintf(pPhyMedia->ModuleVersion, sizeof(pPhyMedia->ModuleVersion), "%s", pValue);
         retStatus = ANSC_STATUS_SUCCESS;
     }
     else if( strstr(ParamName, "ModuleFirmwareVersion"))
     {
-        strncpy(pPhyMedia->ModuleFirmwareVersion, pValue,strlen(pValue)+1);
+        snprintf(pPhyMedia->ModuleFirmwareVersion, sizeof(pPhyMedia->ModuleFirmwareVersion), "%s", pValue);
         retStatus = ANSC_STATUS_SUCCESS;
     }
     else if( strstr(ParamName, "Cage"))
@@ -232,28 +238,43 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
     else if( strstr(ParamName, "PonMode"))
     {
         //GPON(0),XGPON(1),NGPON2(2),XGPON2(3)
-        if(strstr(pValue,"GPON"))
+        if(strcmp(pValue, "GPON") == 0 || strcmp(pValue, "G-PON") == 0)
         {
             pPhyMedia->PonMode = GPON;
             retStatus = ANSC_STATUS_SUCCESS;
         }
-        else if(strstr(pValue,"XGPON"))
+        else if(strcmp(pValue, "XG-PON") == 0 || strcmp(pValue, "XGPON") == 0)
         {
-            if (strstr(pValue,"XGPON2"))
-            {
-                pPhyMedia->PonMode = XGPON2;
+            pPhyMedia->PonMode = XGPON;
             retStatus = ANSC_STATUS_SUCCESS;
-            }
-            else
-            {
-                pPhyMedia->PonMode = XGPON;
-            retStatus = ANSC_STATUS_SUCCESS;
-            }
         }
-        else if (strstr(pValue,"NGPON2"))
+        else if(strcmp(pValue, "XGS-PON") == 0 || strcmp(pValue, "XGS-PON2") == 0 ||
+                strcmp(pValue, "XGPON2") == 0)
+        {
+            pPhyMedia->PonMode = XGPON2;
+            retStatus = ANSC_STATUS_SUCCESS;
+        }
+        else if(strcmp(pValue, "NG-PON2") == 0 || strcmp(pValue, "NGPON2") == 0)
         {
             pPhyMedia->PonMode = NGPON2;
             retStatus = ANSC_STATUS_SUCCESS;
+        }
+
+        /* PonModeValid is true only for a recognised ITU-T mode; PonMode keeps its previous value otherwise. */
+        pPhyMedia->PonModeValid = (retStatus == ANSC_STATUS_SUCCESS);
+
+        /* All ITU-T PON modes are valid; only an IEEE EPON module is a wrong PON mode.
+         * PonMode has no HAL event, so this is a poll failure (rejected polled value).
+         * Reported once until a valid mode is seen again. */
+        static bool wrong_pon_mode_reported = false;
+        if(retStatus == ANSC_STATUS_SUCCESS)
+        {
+            wrong_pon_mode_reported = false;
+        }
+        else if(strstr(pValue, "EPON") != NULL && !wrong_pon_mode_reported)
+        {
+            wrong_pon_mode_reported = true;
+            xponMgr_telemetry_raise_simple(XPON_TELEM_SYSTEM_HAL_WRONG_PON_MODE);
         }
     }
     else if( strstr(ParamName, "Connector"))
@@ -299,19 +320,29 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
 #if defined(WAN_MANAGER_UNIFICATION_ENABLED)
     else if( strstr(ParamName, "Enable"))
     {
-        pPhyMedia->Enable = strstr(pValue,"1")?TRUE:FALSE;
-        retStatus = ANSC_STATUS_SUCCESS;
+        if (strcmp(pValue, "true") == 0 || strcmp(pValue, "1") == 0)
+        {
+            pPhyMedia->Enable = TRUE;
+            retStatus = ANSC_STATUS_SUCCESS;
+        }
+        else if (strcmp(pValue, "false") == 0 || strcmp(pValue, "0") == 0)
+        {
+            pPhyMedia->Enable = FALSE;
+            retStatus = ANSC_STATUS_SUCCESS;
+        }
     }
 #endif
     else if( strstr(ParamName, "Status"))
     {
+        DML_PHYMEDIASTATUS_ENUM previous = pPhyMedia->Status;
+
         //Up(0),Down(1),Unknown(2),Dormant(3),NotPresent(4),LowerLayerDown(5),Error(6)
         if(strstr(pValue,"Up"))
         {
             pPhyMedia->Status = Up;
             retStatus = ANSC_STATUS_SUCCESS;
         }
-        else if(strstr(pValue,"Down"))
+        else if(strcmp(pValue,"Down") == 0)
         {
             pPhyMedia->Status = Down;
             retStatus = ANSC_STATUS_SUCCESS;
@@ -341,6 +372,9 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
             pPhyMedia->Status = Error;
             retStatus = ANSC_STATUS_SUCCESS;;
         }
+        /* Backs Device.XPON...ANI.{i}.LastChange: stamped on an actual change, whether from the status event or a poll. */
+        if (pPhyMedia->Status != previous)
+            pPhyMedia->StatusChangeTime = GponMgrDml_GetMonotonicSeconds();
     }
     else if( strstr(ParamName, "RedundancyState"))
     {
@@ -358,8 +392,11 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
 #if defined(WAN_MANAGER_UNIFICATION_ENABLED)
     else if( strstr(ParamName, "Alias"))
     {
-        strncpy(pPhyMedia->Alias,pValue,strlen(pValue)+1);
-        retStatus = ANSC_STATUS_SUCCESS;
+        if (strlen(pValue) < sizeof(pPhyMedia->Alias))
+        {
+            memcpy(pPhyMedia->Alias, pValue, strlen(pValue) + 1);
+            retStatus = ANSC_STATUS_SUCCESS;
+        }
     }
     else if( strstr(ParamName, "LastChange"))
     {
@@ -373,8 +410,16 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
     }
     else if( strstr(ParamName, "Upstream"))
     {
-        pPhyMedia->Upstream = strstr(pValue,"1")?TRUE:FALSE;
-        retStatus = ANSC_STATUS_SUCCESS;
+        if (strcmp(pValue, "true") == 0 || strcmp(pValue, "1") == 0)
+        {
+            pPhyMedia->Upstream = TRUE;
+            retStatus = ANSC_STATUS_SUCCESS;
+        }
+        else if (strcmp(pValue, "false") == 0 || strcmp(pValue, "0") == 0)
+        {
+            pPhyMedia->Upstream = FALSE;
+            retStatus = ANSC_STATUS_SUCCESS;
+        }
     }
 #endif
 
@@ -704,7 +749,7 @@ ANSC_STATUS Map_hal_dml_gem(DML_GEM_LIST_T* gponGemList,char* ParamName, char* p
     }
     
     gpon_hal_get_gem_index(ParamName, &hal_index);    
-    if(hal_index <= 0)
+    if(hal_index <= 0 || hal_index > GPON_DATA_MAX_GEM)
     {
         AnscTraceError(("%s:%d:: Invalid index ParamName[%s]\n", __FUNCTION__, __LINE__, ParamName));
         return ANSC_STATUS_FAILURE;
@@ -839,6 +884,12 @@ ANSC_STATUS Map_hal_dml_gem(DML_GEM_LIST_T* gponGemList,char* ParamName, char* p
             }
         }
     }
+    else if (strstr(ParamName, "AllocId") || strstr(ParamName, "Type") ||
+             strstr(ParamName, "PayloadBytes") || strstr(ParamName, "EncryptionKeyErrors"))
+    {
+        /* Reported by the unified HAL; no DML field yet. */
+        retStatus = ANSC_STATUS_SUCCESS;
+    }
     
     if(retStatus == ANSC_STATUS_SUCCESS)
     {
@@ -939,7 +990,7 @@ ANSC_STATUS Map_hal_dml_veip(DML_VEIP_LIST_T* gponVeipList, char* ParamName, cha
 
     gpon_hal_get_veip_index(ParamName, &hal_index);
     
-    if(hal_index <= 0)
+    if(hal_index <= 0 || hal_index > GPON_DATA_MAX_VEIP)
     {
         AnscTraceError(("%s:%d:: Invalid index ParamName[%s]\n", __FUNCTION__, __LINE__, ParamName));
         return ANSC_STATUS_FAILURE;
@@ -979,6 +1030,8 @@ ANSC_STATUS Map_hal_dml_veip(DML_VEIP_LIST_T* gponVeipList, char* ParamName, cha
     }
     else if (strstr(ParamName, "OperationalState"))
     {
+        DML_OPERSTATE_ENUM previous = pVeip->OperationalState;
+
         //Up(0),Down(1),Unknown(2),Dormant(3),NotPresent(4),LowerLayerDown(5),Error(6)
         if(strstr(pValue,"LowerLayerDown"))
         {
@@ -1015,6 +1068,9 @@ ANSC_STATUS Map_hal_dml_veip(DML_VEIP_LIST_T* gponVeipList, char* ParamName, cha
             pVeip->OperationalState = veip_Up;
             retStatus = ANSC_STATUS_SUCCESS;
         }
+        /* Backs Device.XPON...EthernetUNI.{i}.LastChange; both HAL polls and push events pass through here. */
+        if (pVeip->OperationalState != previous)
+            pVeip->LastChangeTime = GponMgrDml_GetMonotonicSeconds();
     }
     else if (strstr(ParamName, "InterDomainName"))
     {

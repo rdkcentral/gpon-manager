@@ -33,8 +33,12 @@
 #include "gponmgr_dml_hal.h"
 #include "gponmgr_dml_hal_param.h"
 #include "gponmgr_link_state_machine.h"
+#include "gponmgr_telemetry.h"
+#include "gponmgr_xpon_rbus.h"
 
 #define HAL_CONNECTION_RETRY_MAX_COUNT 10
+#define HAL_INIT_DATA_RETRY_MAX_COUNT 30
+#define HAL_INIT_DATA_RETRY_INTERVAL_SEC 1
 
 #define CHECK(expr)                                                \
     if (!(expr))                                                   \
@@ -74,6 +78,25 @@
 
 ANSC_STATUS GponHal_get_data(void);
 
+/* Telemetry state fed only by HAL push events, so TR-181 polling can neither
+ * raise nor absorb a transition. Each entry is seeded on its first event from
+ * the DML value held before that event is mapped. Accessed under the DML lock. */
+static struct {
+    bool           ploam_seeded;
+    REG_STATE_ENUM ploam_state;
+    bool           pm_seeded[GPON_DATA_MAX_PM];
+    DML_ALARM      pm_alarm[GPON_DATA_MAX_PM];
+    bool           veip_seeded[GPON_DATA_MAX_VEIP];
+    DML_LOCK_ENUM  veip_admin[GPON_DATA_MAX_VEIP];
+} g_evt_telem;
+
+static void telem_alarm_set_inactive(DML_ALARM* pAlarm)
+{
+    pAlarm->RDI = pAlarm->PEE = pAlarm->LOS = pAlarm->LOF = pAlarm->DACT =
+    pAlarm->DIS = pAlarm->MIS = pAlarm->MEM = pAlarm->SUF = pAlarm->SF =
+    pAlarm->SD = pAlarm->LCDG = pAlarm->TF = pAlarm->ROGUE = INACTIVE;
+}
+
 
 
 /*******************************************************************************
@@ -111,12 +134,14 @@ ANSC_STATUS GponHal_Init()
     if (json_hal_client_init(GPON_MANAGER_CONF_FILE) != RETURN_OK)
     {
         CcspTraceError(("%s - %d Failed to initialise json hal client library \n", __FUNCTION__, __LINE__));
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_CALL_FAILED);
         return ANSC_STATUS_FAILURE;
     }
 
     if (json_hal_client_run() != RETURN_OK)
     {
         CcspTraceError(("%s - %d Failed to start the json hal client module \n", __FUNCTION__, __LINE__));
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_CALL_FAILED);
         return ANSC_STATUS_FAILURE;
     }
 
@@ -145,22 +170,30 @@ ANSC_STATUS GponHal_Init()
     if (is_client_connected != TRUE)
     {
         CcspTraceError(("Failed to connect to the hal server\n"));
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_CALL_FAILED);
         return ANSC_STATUS_FAILURE;
     }
     return ANSC_STATUS_SUCCESS;
 }
 
 
-bool GponHal_check_data_initiliased(void)
+typedef enum
 {
-    bool data_initialised = FALSE;
+    HAL_INIT_DATA_PENDING,
+    HAL_INIT_DATA_READY,
+    HAL_INIT_DATA_WRONG_PON_MODE
+} HAL_INIT_DATA_STATE;
+
+static HAL_INIT_DATA_STATE GponHal_check_data_initiliased(void)
+{
+    HAL_INIT_DATA_STATE state = HAL_INIT_DATA_PENDING;
     int pm_idx = 0;
 
 
     GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
     if(pGponDmlData != NULL)
     {
-        for(pm_idx = 0; pm_idx < pGponDmlData->gpon.PhysicalMedia.ulQuantity; pm_idx++)
+        for(pm_idx = 0; pm_idx < GPON_DATA_MAX_PM; pm_idx++)
         {
             DML_PHY_MEDIA_CTRL_T* pGponData = pGponDmlData->gpon.PhysicalMedia.pdata[pm_idx];
             if(pGponData!= NULL)
@@ -168,36 +201,62 @@ bool GponHal_check_data_initiliased(void)
                 DML_PHY_MEDIA* pGponPhy = &(pGponData->dml);
                 if(strcmp(pGponPhy->ModuleVendor, ""))
                 {
-                    if(pGponPhy->PonMode == GPON)
+                    /* Module present: any ITU-T PON mode (GPON, XG-PON, XGS-PON, NG-PON2) is ready, anything else (e.g. EPON) is wrong. */
+                    if(pGponPhy->PonModeValid)
                     {
-                        data_initialised = TRUE;
+                        state = HAL_INIT_DATA_READY;
                         break;
                     }
+                    state = HAL_INIT_DATA_WRONG_PON_MODE;
                 }
             }
         }
 
         GponMgrDml_GetData_release(pGponDmlData);
     }
-    return data_initialised;
+    return state;
 }
 
 
 ANSC_STATUS GponHal_get_init_data(void)
 {
     ANSC_STATUS retStatus = ANSC_STATUS_FAILURE;
-    bool data_initialised = FALSE;
+    bool hal_read_ok = FALSE;
+    int attempt;
 
-    while(data_initialised != TRUE)
+    for(attempt = 0; attempt < HAL_INIT_DATA_RETRY_MAX_COUNT; attempt++)
     {
         retStatus = GponHal_get_data();
         if(retStatus == ANSC_STATUS_SUCCESS)
         {
-            data_initialised = GponHal_check_data_initiliased();
+            hal_read_ok = TRUE;
+            HAL_INIT_DATA_STATE state = GponHal_check_data_initiliased();
+            if(state == HAL_INIT_DATA_READY)
+            {
+                return ANSC_STATUS_SUCCESS;
+            }
+            if(state == HAL_INIT_DATA_WRONG_PON_MODE)
+            {
+                /* The module data is complete, so the mode will not change by retrying. */
+                CcspTraceError(("%s %d - Wrong PON mode reported by the HAL, expected GPON, XG-PON, XGS-PON or NG-PON2\n",
+                                __FUNCTION__, __LINE__));
+                return ANSC_STATUS_FAILURE;
+            }
         }
+        sleep(HAL_INIT_DATA_RETRY_INTERVAL_SEC);
     }
 
-    return retStatus;
+    if(hal_read_ok == TRUE)
+    {
+        /* The HAL answered but reported no module vendor yet; the data is refreshed on later reads. */
+        CcspTraceWarning(("%s %d - Physical media data not populated after %d attempts, continuing\n",
+                          __FUNCTION__, __LINE__, HAL_INIT_DATA_RETRY_MAX_COUNT));
+        return ANSC_STATUS_SUCCESS;
+    }
+
+    CcspTraceError(("%s %d - Failed to read HAL data after %d attempts\n",
+                    __FUNCTION__, __LINE__, HAL_INIT_DATA_RETRY_MAX_COUNT));
+    return ANSC_STATUS_FAILURE;
 }
 
 
@@ -245,6 +304,25 @@ static json_object *create_json_request_message(eActionType request_type, const 
     return jrequest;
 }
 
+/* HAL GET for statistics: STATS_COLLECTION_FAILED once per failure streak, re-armed by the next successful read.
+ * Getters run on several threads (CCSP, RBUS, link state machine), hence the atomic latch. */
+static int GponHal_stats_get_reply(json_object *jrequest, json_object **jreply)
+{
+    static int failure_reported = 0;
+    int rc = json_hal_client_send_and_get_reply(jrequest, jreply);
+
+    if (rc == RETURN_ERR)
+    {
+        if (!__atomic_exchange_n(&failure_reported, 1, __ATOMIC_RELAXED))
+            xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_STATS_COLLECTION_FAILED);
+    }
+    else
+    {
+        __atomic_store_n(&failure_reported, 0, __ATOMIC_RELAXED);
+    }
+    return rc;
+}
+
 ANSC_STATUS GponHal_setParam(char *pName, eParamType pType, char *pValue)
 {
     json_object *jreply_msg = NULL;
@@ -264,6 +342,7 @@ ANSC_STATUS GponHal_setParam(char *pName, eParamType pType, char *pValue)
     if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_CALL_FAILED);
         FREE_JSON_OBJECT(jrequest);
         FREE_JSON_OBJECT(jreply_msg);
         return rc;
@@ -295,6 +374,11 @@ ANSC_STATUS GponHal_setParam(char *pName, eParamType pType, char *pValue)
     {
         json_object_put(jreply_msg);
         jreply_msg = NULL;
+    }
+
+    if (rc != ANSC_STATUS_SUCCESS)
+    {
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_CALL_FAILED);
     }
     return rc;
 }
@@ -521,6 +605,10 @@ void eventcb_PhysicalMediaStatus(const char *msg, const int len)
 
                 //update data
                 ret = Map_hal_dml_pm(pGponPhyList, event_name, event_val);
+                if(ret == ANSC_STATUS_SUCCESS)
+                    GponMgrXponTr181_InvalidateCache();     /* PhysicalMedia status changed: drop cached XPON HAL data. */
+                else
+                    xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
 
                 //release data
                 GponMgrDml_GetData_release(pGponDmlData);
@@ -531,6 +619,7 @@ void eventcb_PhysicalMediaStatus(const char *msg, const int len)
     else
     {
         CcspTraceError(("%s %d - Failed to extract event parameters from message for Physical Media status\n", __FUNCTION__, __LINE__));
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
     }
 
 }
@@ -552,9 +641,37 @@ void eventcb_PhysicalMediaAlarmsAll(const char *msg, const int len)
             if(pGponDmlData != NULL)
             {
                 DML_PHY_MEDIA_LIST_T* pGponPhyList = &(pGponDmlData->gpon.PhysicalMedia);
+                int hal_index = 0;
+
+                gpon_hal_get_pm_index(event_name, &hal_index);
+                bool telem_valid = (hal_index > 0 && hal_index <= GPON_DATA_MAX_PM);
+                if(telem_valid && !g_evt_telem.pm_seeded[hal_index-1])
+                {
+                    DML_PHY_MEDIA_CTRL_T* pPmCtrl = pGponPhyList->pdata[hal_index-1];
+                    if(pPmCtrl != NULL)
+                        g_evt_telem.pm_alarm[hal_index-1] = pPmCtrl->dml.Alarm;
+                    else
+                        telem_alarm_set_inactive(&g_evt_telem.pm_alarm[hal_index-1]);
+                    g_evt_telem.pm_seeded[hal_index-1] = true;
+                }
 
                 //update data
                 ret = Map_hal_dml_pm(pGponPhyList, event_name, event_val);
+
+                if(ret == ANSC_STATUS_SUCCESS)
+                    GponMgrXponTr181_InvalidateCache();     /* PhysicalMedia alarm changed: drop cached XPON HAL data. */
+                else
+                    xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
+
+                if(telem_valid && ret == ANSC_STATUS_SUCCESS)
+                {
+                    DML_ALARM next = g_evt_telem.pm_alarm[hal_index-1];
+                    if(Map_hal_dml_alarm(&next, event_name, event_val) == ANSC_STATUS_SUCCESS)
+                    {
+                        xponMgr_telemetry_raise_alarms(&g_evt_telem.pm_alarm[hal_index-1], &next, (ULONG)hal_index);
+                        g_evt_telem.pm_alarm[hal_index-1] = next;
+                    }
+                }
 
                 //release data
                 GponMgrDml_GetData_release(pGponDmlData);
@@ -564,6 +681,7 @@ void eventcb_PhysicalMediaAlarmsAll(const char *msg, const int len)
     else
     {
         CcspTraceError(("%s %d - Failed to extract event parameters from message for Physical Media Alarms Event\n", __FUNCTION__, __LINE__));
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
     }
 }
 
@@ -584,16 +702,36 @@ void eventcb_VeipAdministrativeState(const char *msg, const int len)
             {
                 DML_VEIP_LIST_T* pGponVeipList = &(pGponDmlData->gpon.Veip);
 
+                gpon_hal_get_veip_index(event_name, &hal_index);
+                bool telem_valid = (hal_index > 0 && hal_index <= GPON_DATA_MAX_VEIP);
+                if(telem_valid && !g_evt_telem.veip_seeded[hal_index-1])
+                {
+                    DML_VEIP_CTRL_T* pVeipCtrl = pGponVeipList->pdata[hal_index-1];
+                    g_evt_telem.veip_admin[hal_index-1] = (pVeipCtrl != NULL) ? pVeipCtrl->dml.AdministrativeState : Lock;
+                    g_evt_telem.veip_seeded[hal_index-1] = true;
+                }
+
                 //update data
                 ret = Map_hal_dml_veip(pGponVeipList, event_name, event_val);
+                if (ret == ANSC_STATUS_SUCCESS)
+                    GponMgrXponTr181_InvalidateCache();     /* VEIP changed or appeared: drop cached XPON HAL data. */
+                else
+                    xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
 
                 //check new Veip Interface
-                gpon_hal_get_veip_index(event_name, &hal_index);
-                if(hal_index > 0)
+                if(telem_valid)
                 {
                     DML_VEIP_CTRL_T* pGponVeipCtrl = pGponDmlData->gpon.Veip.pdata[hal_index-1];
                     if(pGponVeipCtrl!= NULL)
                     {
+                        if(ret == ANSC_STATUS_SUCCESS && strstr(event_name, "AdministrativeState"))
+                        {
+                            DML_LOCK_ENUM curr = pGponVeipCtrl->dml.AdministrativeState;
+                            xponMgr_telemetry_raise_veip_admin(g_evt_telem.veip_admin[hal_index-1], curr,
+                                                               pGponVeipCtrl->dml.InterfaceName, (ULONG)hal_index);
+                            g_evt_telem.veip_admin[hal_index-1] = curr;
+                        }
+
                         if(pGponVeipCtrl->sm_created == FALSE)
                         {
                             DML_VEIP* pGponVeip = &(pGponVeipCtrl->dml);
@@ -619,6 +757,7 @@ void eventcb_VeipAdministrativeState(const char *msg, const int len)
     else
     {
         CcspTraceError(("%s %d - Failed to extract event parameters from message for Veip Administrative state\n", __FUNCTION__, __LINE__));
+        xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
     }
 }
 
@@ -645,10 +784,14 @@ void eventcb_VeipOperationalState(const char *msg, const int len)
 
                 //update data
                 ret = Map_hal_dml_veip(pGponVeipList, event_name, event_val);
+                if (ret == ANSC_STATUS_SUCCESS)
+                    GponMgrXponTr181_InvalidateCache();     /* VEIP changed or appeared: drop cached XPON HAL data. */
+                else
+                    xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
 
 #if defined(WAN_MANAGER_UNIFICATION_ENABLED)
                 gpon_hal_get_veip_index(event_name, &hal_index);
-                if(hal_index > 0)
+                if(hal_index > 0 && hal_index <= GPON_DATA_MAX_VEIP)
                 {
                     DML_VEIP_CTRL_T* pGponVeipCtrl = pGponDmlData->gpon.Veip.pdata[hal_index-1];
 
@@ -679,6 +822,7 @@ void eventcb_VeipOperationalState(const char *msg, const int len)
     else
     {
        CcspTraceError(("%s %d - Failed to extract event parameters from message for Veip operational state\n", __FUNCTION__, __LINE__));
+       xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
     }
 }
 void eventcb_PloamRegistrationState (const char *msg, const int len)
@@ -699,8 +843,30 @@ void eventcb_PloamRegistrationState (const char *msg, const int len)
             {
                 DML_PLOAM* pGponPloam = &(pGponDmlData->gpon.Ploam);
 
+                if(!g_evt_telem.ploam_seeded)
+                {
+                    g_evt_telem.ploam_state = pGponPloam->RegistrationState;
+                    g_evt_telem.ploam_seeded = true;
+                }
+
                 //update data
                 ret = Map_hal_dml_ploam(pGponPloam, event_name, event_val);
+                if(ret != ANSC_STATUS_SUCCESS)
+                    xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
+
+                if(ret == ANSC_STATUS_SUCCESS && strstr(event_name, "RegistrationState"))
+                {
+                    xponMgr_telemetry_raise_onu_state(g_evt_telem.ploam_state, pGponPloam->RegistrationState);
+                    if (g_evt_telem.ploam_state != pGponPloam->RegistrationState)
+                    {
+                        /* ONU state changed: drop cached XPON HAL data, including the per-table fetch guards. */
+                        pGponDmlData->gpon.Gtc.LastFetchedTime = 0;
+                        pGponDmlData->gpon.Ploam.LastFetchedTime = 0;
+                        pGponDmlData->gpon.Omci.LastFetchedTime = 0;
+                        GponMgrXponTr181_InvalidateCache();
+                    }
+                    g_evt_telem.ploam_state = pGponPloam->RegistrationState;
+                }
 
                 //release data
                 GponMgrDml_GetData_release(pGponDmlData);
@@ -710,6 +876,7 @@ void eventcb_PloamRegistrationState (const char *msg, const int len)
     else
     {
        CcspTraceError(("%s %d - Failed to extract event parameters from message for Ploam Registration state\n", __FUNCTION__, __LINE__));
+       xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_HAL_EVENT_PARSE_FAILED);
     }
 }
 
@@ -738,7 +905,7 @@ ANSC_STATUS GponHal_get_tr69(PDML_TR69 pTr69)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -803,7 +970,7 @@ ANSC_STATUS GponHal_get_omci(PDML_OMCI pOmci)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -870,7 +1037,7 @@ ANSC_STATUS GponHal_get_ploam(PDML_PLOAM pPloam)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -938,7 +1105,7 @@ ANSC_STATUS GponHal_get_gtc(PDML_GTC pGtc)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -998,7 +1165,7 @@ ANSC_STATUS GponHal_get_pm(DML_PHY_MEDIA_LIST_T* pPhysicalMediaList)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -1008,7 +1175,7 @@ ANSC_STATUS GponHal_get_pm(DML_PHY_MEDIA_LIST_T* pPhysicalMediaList)
 
 
     //mark list as outdated
-    for (int i = 0; i < pPhysicalMediaList->ulQuantity; ++i)
+    for (int i = 0; i < GPON_DATA_MAX_PM; ++i)
     {
         if(pPhysicalMediaList->pdata[i] != NULL)
         {
@@ -1031,7 +1198,7 @@ ANSC_STATUS GponHal_get_pm(DML_PHY_MEDIA_LIST_T* pPhysicalMediaList)
 
 
     //remove outdated
-    for (int i = 0; i < pPhysicalMediaList->ulQuantity; ++i)
+    for (int i = 0; i < GPON_DATA_MAX_PM; ++i)
     {
         if(pPhysicalMediaList->pdata[i] != NULL)
         {
@@ -1077,7 +1244,7 @@ ANSC_STATUS GponHal_get_gem(DML_GEM_LIST_T* pGponGemList)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -1087,7 +1254,7 @@ ANSC_STATUS GponHal_get_gem(DML_GEM_LIST_T* pGponGemList)
 
 
     //mark list as outdated
-    for (int i = 0; i < pGponGemList->ulQuantity; ++i)
+    for (int i = 0; i < GPON_DATA_MAX_GEM; ++i)
     {
         if(pGponGemList->pdata[i] != NULL)
         {
@@ -1110,7 +1277,7 @@ ANSC_STATUS GponHal_get_gem(DML_GEM_LIST_T* pGponGemList)
 
 
     //remove outdated
-    for (int i = 0; i < pGponGemList->ulQuantity; ++i)
+    for (int i = 0; i < GPON_DATA_MAX_GEM; ++i)
     {
         if(pGponGemList->pdata[i] != NULL)
         {
@@ -1162,7 +1329,7 @@ ANSC_STATUS GponHal_get_veip(DML_VEIP_LIST_T* pGponVeipList)
 
     CHECK(jrequest != NULL);
 
-    if (json_hal_client_send_and_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
+    if (GponHal_stats_get_reply(jrequest, &jreply_msg) == RETURN_ERR)
     {
         fprintf(stderr,"%s - %d Failed to get reply for the json request \n", __FUNCTION__, __LINE__);
         FREE_JSON_OBJECT(jrequest);
@@ -1172,7 +1339,7 @@ ANSC_STATUS GponHal_get_veip(DML_VEIP_LIST_T* pGponVeipList)
 
 
     //mark list as outdated
-    for (int i = 0; i < pGponVeipList->ulQuantity; ++i)
+    for (int i = 0; i < GPON_DATA_MAX_VEIP; ++i)
     {
         if(pGponVeipList->pdata[i] != NULL)
         {
@@ -1195,7 +1362,7 @@ ANSC_STATUS GponHal_get_veip(DML_VEIP_LIST_T* pGponVeipList)
 
 
     //remove outdated
-    for (int i = 0; i < pGponVeipList->ulQuantity; ++i)
+    for (int i = 0; i < GPON_DATA_MAX_VEIP; ++i)
     {
         if(pGponVeipList->pdata[i] != NULL)
         {
@@ -1293,7 +1460,6 @@ ANSC_STATUS GponHal_get_data(void)
         GponMgrDml_GetData_release(pGponDmlData);
     }
 
-
     return retStatus;
 }
 
@@ -1311,8 +1477,9 @@ ANSC_STATUS GponHal_send_config(void)
         DML_PHY_MEDIA_LIST_T* pGponPhyMediaList = &(pGponDmlData->gpon.PhysicalMedia);
         DML_VEIP_LIST_T* pGponVeipList = &(pGponDmlData->gpon.Veip);
 
-        //PM Thresholds
-        for (int idx = 0; idx < pGponPhyMediaList->ulQuantity; ++idx)
+        //PM Thresholds (an empty PM table must not block the VEIP configuration)
+        retStatus = ANSC_STATUS_SUCCESS;
+        for (int idx = 0; idx < GPON_DATA_MAX_PM; ++idx)
         {
             if(pGponPhyMediaList->pdata[idx] != NULL)
             {

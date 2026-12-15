@@ -215,11 +215,21 @@ ANSC_HANDLE GponPhy_GetEntry(ANSC_HANDLE hInsContext,ULONG nIndex,ULONG* pInsNum
     {
         if(nIndex < pGponDmlData->gpon.PhysicalMedia.ulQuantity)
         {
-            DML_PHY_MEDIA_CTRL_T* pGponData = pGponDmlData->gpon.PhysicalMedia.pdata[nIndex];
-            if(pGponData != NULL)
+            /* Rows are stored by HAL instance, so nIndex counts populated slots only. */
+            ULONG populated = 0;
+            for(ULONG slot = 0; slot < GPON_DATA_MAX_PM; slot++)
             {
-                *pInsNumber = nIndex + 1;
-                pDmlEntry = (ANSC_HANDLE) pGponData;
+                DML_PHY_MEDIA_CTRL_T* pGponData = pGponDmlData->gpon.PhysicalMedia.pdata[slot];
+                if(pGponData == NULL)
+                {
+                    continue;
+                }
+                if(populated++ == nIndex)
+                {
+                    *pInsNumber = slot + 1;
+                    pDmlEntry = (ANSC_HANDLE) pGponData;
+                    break;
+                }
             }
         }
 
