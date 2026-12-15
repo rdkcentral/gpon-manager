@@ -28,7 +28,8 @@ ANSC_STATUS GponMgr_InternalControlInit(void)
     /**
      * Initialise state machine.
      */
-    if(GponMgr_Controller_Init() != ANSC_STATUS_SUCCESS)
+    returnStatus = GponMgr_Controller_Init();
+    if(returnStatus != ANSC_STATUS_SUCCESS)
     {
         CcspTraceError(("%s %d Error: GponMgr_Controller_Init failed\n", __FUNCTION__, __LINE__ ));
     }

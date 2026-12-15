@@ -134,7 +134,7 @@ flowchart LR
     subgraph producers [GPON Manager producers]
         SSP[ssp_main.c<br/>init / cleanup / SHUTDOWN / INIT_FAILURE]
         OBJ[gponmgr_dml_obj.c<br/>GponMgrDml_Initialize]
-        HAL[gponmgr_dml_hal.c<br/>JSON-HAL client, eventcb_* + event shadow,<br/>GponHal_get_data poll failure]
+        HAL[gponmgr_dml_hal.c<br/>JSON-HAL client, eventcb_* + event shadow,<br/>GponHal_get_* poll failure]
         MAP[gponmgr_dml_hal_param.c<br/>Map_hal_dml_pm PonMode poll failure]
         CTL[gponmgr_controller.c<br/>HAL event subscription]
         LSM[gponmgr_link_state_machine.c<br/>VEIP link SM]
@@ -341,7 +341,7 @@ The backend matches EPON `t2_send()` line for line apart from the logging macro.
 
 ### 5.5 Dispatcher
 
-`dispatch(id, ctx)`: `lookup` → check `initialized` under `g_state.mtx` → `format_value` → `t2_send`. The mutex only guards the `initialized` flag and the component name. Formatting and the T2 call run outside the lock.
+`dispatch(id, ctx)`: `lookup` → check `initialized` under `g_state.mtx` → `format_value` → `t2_send`. A cleared `FMT_ALARM` event is logged with `PRIO_INFO`; every other event uses its descriptor priority. The mutex only guards the `initialized` flag and the component name. Formatting and the T2 call run outside the lock.
 
 ### 5.6 Flow Diagram: Telemetry Event Pipeline
 
@@ -414,13 +414,13 @@ Examples (all covered by the unit test; SC = STATE_CHANGE): O1→O5 = SC + DSD +
 | | `SYSTEM_INIT_FAILURE` + cleanup | `Cdm_Init()` failure, before `exit(1)`. |
 | | `SYSTEM_SHUTDOWN` | After the interactive `q` loop, before `Cdm_Term()`. |
 | | cleanup | After `ssp_cancel()`. |
-| `TR-181/middle_layer_src/gponmgr_dml_obj.c` `GponMgrDml_Initialize()` | `SYSTEM_INIT_FAILURE` | Any of: DataInit, `GponHal_Init`, `GponHal_get_init_data`, `GponMgr_InternalControlInit` failing. |
+| `TR-181/middle_layer_src/gponmgr_dml_obj.c` `GponMgrDml_Initialize()` | `SYSTEM_INIT_FAILURE` | Any of: DataInit, `GponHal_Init`, `GponHal_get_init_data` failing (returns early), or `GponMgr_InternalControlInit` failing (raised at the end, after the `Device.XPON` RBUS registration). |
 | | `ERROR_RBUS_REGISTER_FAILED` | `GponMgrXponRbus_Init() != 0` (non-fatal). |
-| | `SYSTEM_INIT_SUCCESS` | End of function. |
+| | `SYSTEM_INIT_SUCCESS` | End of function, when `GponMgr_InternalControlInit` succeeded. |
 | `gponmgr_dml_hal.c` `GponHal_Init()` | `ERROR_HAL_CALL_FAILED` | JSON-HAL client init / connect / ready failure (3 sites). |
 | `gponmgr_dml_hal.c` `GponHal_setParam()` | `ERROR_HAL_CALL_FAILED` | Request couldn't be sent, or the HAL returned failure. |
 | `gponmgr_dml_hal.c` `eventcb_*()` (5 callbacks) | `ERROR_HAL_EVENT_PARSE_FAILED` | HAL event message couldn't be parsed or mapped. |
-| `gponmgr_dml_hal.c` `GponHal_get_data()` | `ERROR_STATS_COLLECTION_FAILED` | Bulk read failure. Latched by a `static bool`, re-armed on success. |
+| `gponmgr_dml_hal.c` `GponHal_stats_get_reply()` (used by every `GponHal_get_*()` table read) | `ERROR_STATS_COLLECTION_FAILED` | HAL statistics read failed (transport error or timeout), at startup or at runtime (CCSP / `Device.XPON` getters, link state machine). One shared latch, re-armed by the next successful read. |
 | `gponmgr_dml_hal_param.c` `Map_hal_dml_pm()` (`PonMode`) | `SYSTEM_HAL_WRONG_PON_MODE` | Poll failure: `PonMode` has no HAL event; the polled value contains `EPON` and no ITU mode maps. Static latch, reset when a valid mode maps. |
 | `gponmgr_dml_hal.c` `eventcb_PhysicalMediaAlarmsAll()` | `ALARM_*` | HAL push event only. After `Map_hal_dml_pm()` updates the DML, the event is applied to a copy of the event shadow `g_evt_telem.pm_alarm[n]` with `Map_hal_dml_alarm()` → `raise_alarms(&shadow, &next, hal_index)`, then the shadow is updated. |
 | `gponmgr_dml_hal.c` `eventcb_PloamRegistrationState()` | `ONU_*` | HAL push event only. `raise_onu_state(g_evt_telem.ploam_state, new)` after a successful `RegistrationState` mapping, then the shadow is updated. |
@@ -732,7 +732,8 @@ flowchart TD
     S -- Yes --> M
     S1 --> M[Map_hal_dml_*: update DML]
     M --> OKM{Mapping OK?}
-    OKM -- No --> REL
+    OKM -- No --> E2[XPON_ERROR_HAL_EVENT_PARSE_FAILED]
+    E2 --> REL
     OKM -- Yes --> EDGE[Raise telemetry using<br/>shadow prev vs DML curr]
     EDGE --> INV[Invalidate RBUS HAL cache]
     INV --> SH[Update shadow = curr]

@@ -108,7 +108,7 @@ bool check_gpon_physical_media_alarm_los(GPON_LINK_SM_CTRL_T* gpon_sm_ctrl)
     int pm_idx = 0;
     if(gpon_sm_ctrl->pGponData != NULL)
     {
-        for(pm_idx = 0; pm_idx < gpon_sm_ctrl->pGponData->gpon.PhysicalMedia.ulQuantity; pm_idx++)
+        for(pm_idx = 0; pm_idx < GPON_DATA_MAX_PM; pm_idx++)
         {
 
             DML_PHY_MEDIA_CTRL_T* pGponPMData = gpon_sm_ctrl->pGponData->gpon.PhysicalMedia.pdata[pm_idx];

@@ -146,13 +146,8 @@ ANSC_STATUS GponMgrDml_Initialize ( ANSC_HANDLE hThisObject )
         return returnStatus;
     }
 
-    // Initialise GPON MANAGER control
-    returnStatus = GponMgr_InternalControlInit();
-    if(returnStatus != ANSC_STATUS_SUCCESS)
-    {
-        xponMgr_telemetry_raise_simple(XPON_TELEM_SYSTEM_INIT_FAILURE);
-        return returnStatus;
-    }
+    // Initialise GPON MANAGER control; a failure is reported but must not stop the XPON RBUS registration
+    ANSC_STATUS controlStatus = GponMgr_InternalControlInit();
 
     if (GponMgrXponRbus_Init() != 0)
     {
@@ -160,7 +155,8 @@ ANSC_STATUS GponMgrDml_Initialize ( ANSC_HANDLE hThisObject )
         xponMgr_telemetry_raise_simple(XPON_TELEM_ERROR_RBUS_REGISTER_FAILED);
     }
 
-    xponMgr_telemetry_raise_simple(XPON_TELEM_SYSTEM_INIT_SUCCESS);
+    xponMgr_telemetry_raise_simple((controlStatus == ANSC_STATUS_SUCCESS) ? XPON_TELEM_SYSTEM_INIT_SUCCESS
+                                                                           : XPON_TELEM_SYSTEM_INIT_FAILURE);
 
     return returnStatus;
 }

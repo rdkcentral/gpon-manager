@@ -382,7 +382,7 @@ Operational failures in the HAL, RBUS and state-machine paths. Repeating paths a
 | `XPON_ERROR_HAL_CALL_FAILED` | JSON-HAL client init/connect failed, a HAL `setParam` request couldn't be sent, or the HAL returned failure. | Error | — | On HAL/daemon unavailability or rejected set. |
 | `XPON_ERROR_HAL_EVENT_SUBSCRIBE_FAILED` | Subscribing to HAL push events failed. | Error | — | Startup only. |
 | `XPON_ERROR_HAL_EVENT_PARSE_FAILED` | A HAL push event couldn't be parsed or mapped into the data model. | Warning | — | Per malformed HAL event. |
-| `XPON_ERROR_STATS_COLLECTION_FAILED` | Poll failure: bulk HAL data read (`GponHal_get_data`) failed. Latched; re-armed by the next success. | Warning | — | Once per failure streak. |
+| `XPON_ERROR_STATS_COLLECTION_FAILED` | Poll failure: a HAL statistics read failed, at startup or at runtime (TR-181 getters, VEIP state machine). Latched; re-armed by the next successful read. | Warning | — | Once per failure streak. |
 | `XPON_ERROR_RBUS_PUBLISH_FAILED` | Telling WAN Manager about a VEIP PHY status change failed. Latched per state machine; re-armed by the next success. | Error | — | Once per failure streak. |
 | `XPON_ERROR_RBUS_REGISTER_FAILED` | Registering the `Device.XPON` RBUS provider failed. Non-fatal: `Device.X_RDK_ONT` stays available. | Error | — | Startup only. |
 | `XPON_ERROR_STATE_MACHINE_START_FAILED` | The VEIP link state machine couldn't be started (allocation or thread creation failed). | Critical | — | Only under resource exhaustion. |

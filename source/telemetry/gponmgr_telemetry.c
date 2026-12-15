@@ -381,7 +381,11 @@ static int dispatch(xponMgr_telemetry_event_id_t id, const ctx_t *ctx)
         CcspTraceWarning(("telemetry: failed to format value for %s\n", desc->marker));
         return -1;
     }
-    return t2_send(desc->marker, value, desc->priority);
+
+    priority_t prio = desc->priority;
+    if (desc->fmt == FMT_ALARM && !(ctx && ctx->raised))
+        prio = PRIO_INFO;                           /* Cleared alarms are informational (08 §2.9). */
+    return t2_send(desc->marker, value, prio);
 }
 
 /** @brief See gponmgr_telemetry.h. */

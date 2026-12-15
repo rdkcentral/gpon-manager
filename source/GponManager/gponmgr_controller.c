@@ -37,8 +37,10 @@ ANSC_STATUS GponMgr_subscribe_hal_events(void)
     GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
     if(pGponDmlData != NULL)
     {
-        //PM
-        for(idx = 0; idx < pGponDmlData->gpon.PhysicalMedia.ulQuantity; idx++)
+        //PM: subscribe rows reported by the HAL; slots are indexed by HAL instance, so scan them all.
+        //An empty PM table must not block the VEIP and PLOAM subscriptions.
+        ret = ANSC_STATUS_SUCCESS;
+        for(idx = 0; idx < GPON_DATA_MAX_PM; idx++)
         {
             DML_PHY_MEDIA_CTRL_T* pGponData = pGponDmlData->gpon.PhysicalMedia.pdata[idx];
             if(pGponData!= NULL)

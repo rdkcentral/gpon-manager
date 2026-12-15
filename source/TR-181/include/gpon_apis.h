@@ -274,8 +274,8 @@ DML_PLOAM, *PDML_PLOAM;
 typedef struct
 _DML_OMCI
 {
-    UINT        RxBaseLineMessageCountValid;
-    UINT        RxExtendedMessageCountValid;
+    uint64_t    RxBaseLineMessageCountValid;
+    uint64_t    RxExtendedMessageCountValid;
     ULONG       MicErrors;
     ULONG       LastFetchedTime;
 }
