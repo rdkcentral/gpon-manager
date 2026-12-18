@@ -201,6 +201,20 @@ typedef struct _GPON_DML_DATA_ {
 } GPON_DML_DATA;
 ```
 
+What each member of `DML_X_RDK_GPON` holds:
+
+| Member | Instances | What it is | Data held |
+|--------|-----------|------------|-----------|
+| `PhysicalMedia` | up to 2 | The optical transceiver (PON module) | Module details, `PonMode`, `Status`, `RedundancyState`, Rx/Tx power with thresholds, voltage, bias current, temperature, and the alarm flags (for example `LOS`, `LOF`) |
+| `Gtc` | 1 | GPON Transmission Convergence layer, the PON framing layer | FEC and HEC error counters, `FramesLost` |
+| `Ploam` | 1 | Physical Layer OAM, the channel used to register and activate the ONU on the OLT | `OnuId`, `RegistrationState`, `ActivationCounter`, Tx/Rx message counts, `MicErrors`, registration timers `TO1`/`TO2` |
+| `Omci` | 1 | ONT Management and Control Interface, the OLT-to-ONT management channel | Rx baseline and extended message counts, `MicErrors` |
+| `Gem` | up to 32 | GPON Encapsulation Method port, one traffic flow carried over the PON | `PortId`, `TrafficType`, transmitted and received frames, ingress and egress `EthernetFlow` (VLAN settings) |
+| `Veip` | up to 2 | Virtual Ethernet Interface Point, the ONT's Ethernet-side interface toward the gateway. Each VEIP gets one Link SM. | `MeId`, `AdministrativeState`, `OperationalState`, `InterfaceName`, `EthernetFlow` |
+| `Tr69` | 1 | TR-069 management settings reported by the ONT | `url`, `AssociatedTag` |
+
+`device` holds device-level data, and `mDataMutex` guards the whole store.
+
 ---
 
 ## Build Variants
