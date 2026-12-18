@@ -12,19 +12,21 @@ The controller acts as the bridge between the DML initialisation sequence and th
 
 ```mermaid
 graph LR
-    INTERNAL["gponmgr_dml_internal.c\nGponMgr_InternalControlInit()"]
-    CTRL["gponmgr_controller.c\nGponMgr_Controller_Init()"]
+    INTERNAL["gponmgr_dml_internal.c<br/>GponMgr_InternalControlInit()"]
+    CTRL["gponmgr_controller.c<br/>GponMgr_Controller_Init()"]
     SUB["GponMgr_subscribe_hal_events()"]
     CFG["GponMgr_send_hal_configuration()"]
-    HAL["gponmgr_dml_hal.c\nGponHal_Event_Subscribe()\nGponHal_send_config()"]
-    LSM["gponmgr_link_state_machine.c\n(invoked from HAL event callbacks)"]
+    HAL["gponmgr_dml_hal.c<br/>GponHal_Event_Subscribe()<br/>GponHal_send_config()"]
+    CB["HAL event callbacks<br/>(eventcb_*)"]
+    LSM["Link SM<br/>(started by VEIP callbacks)"]
 
     INTERNAL --> CTRL
     CTRL --> SUB
     CTRL --> CFG
     SUB --> HAL
     CFG --> HAL
-    HAL --> LSM
+    HAL -.->|"events"| CB
+    CB -.->|"start if not running"| LSM
 ```
 
 ---
@@ -58,16 +60,9 @@ Returns `ANSC_STATUS_SUCCESS` if both sub-functions succeed; returns the failure
 
 #### Processing
 
-```c
-// Example only.
-// Replace with actual implementation.
-
-returnStatus = GponMgr_subscribe_hal_events();
-if (returnStatus != ANSC_STATUS_SUCCESS) { return returnStatus; }
-
-returnStatus = GponMgr_send_hal_configuration();
-return returnStatus;
-```
+1. Calls `GponMgr_subscribe_hal_events()`. On failure, logs the error and returns it without sending the configuration.
+2. Calls `GponMgr_send_hal_configuration()`, which calls `GponHal_send_config()`.
+3. Returns the result of step 2.
 
 ---
 
@@ -75,22 +70,17 @@ return returnStatus;
 
 #### Purpose
 
-Subscribes to HAL event notifications for all active PhysicalMedia and VEIP instances, and for the PLOAM registration state.
+Subscribes to HAL on-change events for each PhysicalMedia instance (Status and Alarm), for VEIP indices 1 to `GPON_DATA_MAX_VEIP` (AdministrativeState and OperationalState), and for the PLOAM registration state.
 
 #### Processing
 
-1. Acquires the global data store lock (`GponMgrDml_GetData_locked()`).
-2. Iterates over all `PhysicalMedia` entries in the data store:
-   - Subscribes `eventcb_PhysicalMediaStatus` to `Device.X_RDK_ONT.PhysicalMedia.%ld.Status`.
-   - Subscribes `eventcb_PhysicalMediaAlarmsAll` to `Device.X_RDK_ONT.PhysicalMedia.%ld.Alarm`.
-3. Iterates VEIP indices from 1 to `GPON_DATA_MAX_VEIP` (inclusive):
-   - Subscribes `eventcb_VeipAdministrativeState` to `Device.X_RDK_ONT.Veip.%ld.AdministrativeState`.
-   - Subscribes `eventcb_VeipOperationalState` to `Device.X_RDK_ONT.Veip.%ld.OperationalState`.
-4. Subscribes `eventcb_PloamRegistrationState` to `Device.X_RDK_ONT.Ploam.RegistrationState`.
-5. Releases the data store lock.
-6. Returns `ANSC_STATUS_SUCCESS` if all subscriptions succeed; aborts and returns failure on the first subscription error.
+1. Takes the data store lock (`GponMgrDml_GetData_locked()`) and holds it for the whole subscription pass.
+2. For each PhysicalMedia instance, subscribes `eventcb_PhysicalMediaStatus` and `eventcb_PhysicalMediaAlarmsAll`.
+3. For each VEIP index, subscribes `eventcb_VeipAdministrativeState` and `eventcb_VeipOperationalState`. This step is skipped if step 2 failed.
+4. Subscribes `eventcb_PloamRegistrationState`. This step is skipped if an earlier step failed.
+5. Releases the lock and returns the status of the last attempted subscription.
 
-All subscriptions use notification type `JSON_SUBSCRIBE_ON_CHANGE` (`"onChange"`).
+Each subscription uses `JSON_SUBSCRIBE_ON_CHANGE`. The first failure stops the pass, and the failure is logged.
 
 ---
 
@@ -98,11 +88,11 @@ All subscriptions use notification type `JSON_SUBSCRIBE_ON_CHANGE` (`"onChange"`
 
 #### Purpose
 
-Sends the initial configuration to the HAL server using `GponHal_send_config()`.
+Sends the initial configuration (PM power thresholds and VEIP ingress settings) to the HAL server.
 
 #### Processing
 
-Delegates directly to `GponHal_send_config()` and returns its result.
+Calls `GponHal_send_config()` and returns its result.
 
 ---
 
@@ -111,35 +101,17 @@ Delegates directly to `GponHal_send_config()` and returns its result.
 ```mermaid
 flowchart TD
     START["GponMgr_Controller_Init()"]
-    LOCK["GponMgrDml_GetData_locked()"]
-    PM_LOOP["For each PhysicalMedia instance"]
-    SUB_PM_STATUS["Subscribe PM.Status\neventcb_PhysicalMediaStatus"]
-    SUB_PM_ALARM["Subscribe PM.Alarm\neventcb_PhysicalMediaAlarmsAll"]
-    VEIP_LOOP["For each VEIP index (1..GPON_DATA_MAX_VEIP)"]
-    SUB_VEIP_ADMIN["Subscribe Veip.AdministrativeState\neventcb_VeipAdministrativeState"]
-    SUB_VEIP_OPER["Subscribe Veip.OperationalState\neventcb_VeipOperationalState"]
-    SUB_PLOAM["Subscribe Ploam.RegistrationState\neventcb_PloamRegistrationState"]
-    RELEASE["GponMgrDml_GetData_release()"]
-    SEND_CFG["GponMgr_send_hal_configuration()\nGponHal_send_config()"]
+    SUB["GponMgr_subscribe_hal_events()<br/>(PM, VEIP, PLOAM subscriptions under lock)"]
+    CHECK{"Subscriptions OK?"}
+    CFG["GponMgr_send_hal_configuration()<br/>GponHal_send_config()"]
     DONE["Return ANSC_STATUS_SUCCESS"]
-    ERR["Return ANSC_STATUS_FAILURE\n(on first subscribe failure)"]
+    ERR["Return failure status<br/>(config not sent)"]
 
-    START --> LOCK
-    LOCK --> PM_LOOP
-    PM_LOOP --> SUB_PM_STATUS
-    SUB_PM_STATUS -->|"Success"| SUB_PM_ALARM
-    SUB_PM_STATUS -->|"Failure"| ERR
-    SUB_PM_ALARM -->|"Success"| VEIP_LOOP
-    SUB_PM_ALARM -->|"Failure"| ERR
-    VEIP_LOOP --> SUB_VEIP_ADMIN
-    SUB_VEIP_ADMIN -->|"Success"| SUB_VEIP_OPER
-    SUB_VEIP_ADMIN -->|"Failure"| ERR
-    SUB_VEIP_OPER -->|"Success"| SUB_PLOAM
-    SUB_VEIP_OPER -->|"Failure"| ERR
-    SUB_PLOAM -->|"Success"| RELEASE
-    SUB_PLOAM -->|"Failure"| RELEASE
-    RELEASE --> SEND_CFG
-    SEND_CFG --> DONE
+    START --> SUB
+    SUB --> CHECK
+    CHECK -->|"Yes"| CFG
+    CHECK -->|"No"| ERR
+    CFG --> DONE
 ```
 
 ---
@@ -163,9 +135,9 @@ flowchart TD
 
 ## Error Handling
 
-| Error | Cause | Recovery |
-|-------|-------|---------|
-| `GponHal_Event_Subscribe()` returns failure | HAL client not connected, or invalid event name | Subscription loop aborts; error logged via `CcspTraceError`; `ANSC_STATUS_FAILURE` returned to caller |
-| `GponMgr_send_hal_configuration()` failure | HAL server returned error or not connected | Error logged; failure propagated to `GponMgr_Controller_Init()` caller |
+| Error | Effect |
+|-------|--------|
+| `GponHal_Event_Subscribe()` fails | Remaining subscriptions are skipped. The error is logged and returned. The HAL configuration is not sent. |
+| `GponHal_send_config()` fails | The error is logged and returned. |
 
-The calling function (`GponMgr_InternalControlInit`) logs the error but does not abort the overall DML initialisation on controller failure, allowing the component to start in a degraded state.
+`GponMgr_InternalControlInit()` logs a controller failure but still returns success, so DML initialisation continues. The component can start without its HAL event subscriptions. There is no retry.

@@ -12,13 +12,13 @@ The DML layer is structured as a COSA plugin. It registers all accessor and muta
 
 ```mermaid
 graph LR
-    CCSP["CCSP Framework\n(CPE Controller)"]
-    PLUGIN["gponmgr_dml_plugin_main.c\nGponMgrDml_Init()"]
-    BEMGR["gponmgr_dml_backendmgr.c\nGponMgrDml_BackEndManagerInitialize()"]
-    OBJ["gponmgr_dml_obj.c\nGponMgrDml_Initialize()"]
-    FUNC["gponmgr_dml_func.c\nGponPhy_* / GponGtc_* / etc."]
-    DATA["gponmgr_dml_data.c\nGPON_DML_DATA (global, mutex-protected)"]
-    INTERNAL["gponmgr_dml_internal.c\nGponMgr_InternalControlInit()"]
+    CCSP["CCSP Framework<br/>(CPE Controller)"]
+    PLUGIN["gponmgr_dml_plugin_main.c<br/>GponMgrDml_Init()"]
+    BEMGR["gponmgr_dml_backendmgr.c<br/>GponMgrDml_BackEndManagerInitialize()"]
+    OBJ["gponmgr_dml_obj.c<br/>GponMgrDml_Initialize()"]
+    FUNC["gponmgr_dml_func.c<br/>GponPhy_* / GponGtc_* / etc."]
+    DATA["gponmgr_dml_data.c<br/>GPON_DML_DATA (global, mutex-protected)"]
+    INTERNAL["gponmgr_dml_internal.c<br/>GponMgr_InternalControlInit()"]
     CTRL["GPON Controller"]
 
     CCSP -->|"InitLibrary callback"| PLUGIN
@@ -51,7 +51,6 @@ graph LR
 | Header | `source/TR-181/middle_layer_src/gponmgr_dml_func.h` |
 | Header | `source/TR-181/middle_layer_src/gponmgr_dml_data.h` |
 | Header | `source/TR-181/middle_layer_src/gponmgr_dml_internal.h` |
-| Header | `source/TR-181/include/gpon_apis.h` |
 
 ---
 
@@ -61,7 +60,7 @@ graph LR
 
 #### Purpose
 
-COSA plugin entry point. Called by the DSLH CPE Controller via the `DSLH_LCB_INTERFACE.InitLibrary` callback during `ssp_engage()`. Acquires all necessary COSA function pointers from the plugin info, creates the backend manager, and registers all DML accessor/mutator functions.
+COSA plugin entry point. Called by the CPE controller through the `DSLH_LCB_INTERFACE.InitLibrary` callback (set in `ssp_action.c`). Acquires all necessary COSA function pointers from the plugin info, creates the backend manager, and registers all DML accessor/mutator functions.
 
 #### Inputs
 
@@ -72,11 +71,11 @@ COSA plugin entry point. Called by the DSLH CPE Controller via the `DSLH_LCB_INT
 
 #### Processing
 
-1. Acquires COSA function pointers: `COSAGetParamValueByPathName`, `COSASetParamValueByPathName`, `COSAGetParamValueString`, `COSAGetParamValueUlong`, `COSAGetParamValueInt`, `COSAGetParamValueBool`, `COSASetParamValue*`, `COSAGetInstanceNumbers`, `COSAValidateHierarchyInterface`, `COSAGetRegistryRootFolder`, `COSAGetInstanceNumberByIndex`, `COSAGetInterfaceByName`, `COSAGetMessageBusHandle`, `COSAGetSubsystemPrefix`, `COSARegisterCallBackAfterInitDml`, `COSARepopulateTable`.
-2. Creates the backend manager via `GponMgrDml_BackEndManagerCreate()` and initialises it via `GponMgrDml_BackEndManagerInitialize()`.
-3. Registers all DML functions with the CCSP framework via `pPlugInfo->RegisterFunction()`.
+1. Acquires the COSA function pointers it needs through `pPlugInfo->AcquireFunction()`. Any NULL result jumps to `EXIT` and the function returns `-1`.
+2. Creates the backend manager and calls its `Initialize`: `GponMgrDml_BackEndManagerCreate()` then `GponMgrDml_BackEndManagerInitialize()` (see below).
+3. Registers all DML functions with `pPlugInfo->RegisterFunction()`, then returns `0`.
 
-Registered function groups include all `GponPhy_*`, `GponGtc_*`, `GponPloam_*`, `GponGem_*`, `GponOmci_*`, `GponVeip_*`, `GponTR69_*`, and their sub-object counterparts.
+Registered function groups cover the physical media (`GponPhy_*`), GTC, PLOAM, GEM, VEIP and related objects.
 
 ---
 
@@ -84,16 +83,28 @@ Registered function groups include all `GponPhy_*`, `GponGtc_*`, `GponPloam_*`, 
 
 #### Purpose
 
-Initialises the backend manager object. Creates the GPON service data model object.
+Creates the GPON service object (`DATAMODEL_GPON_SERVICES`) that drives the rest of the initialisation.
 
 #### Processing
 
-1. Calls `GponMgrDml_create()` which allocates `DATAMODEL_GPON_SERVICES`.
-2. `GponMgrDml_Initialize()` is called on the object, which:
-   - Calls `GponMgrDml_DataInit()` to allocate and initialise the `GPON_DML_DATA` structure.
-   - Calls `GponHal_Init()` to connect to the JSON HAL server.
-   - Calls `GponHal_get_init_data()` to populate the data store.
-   - Calls `GponMgr_InternalControlInit()` to start the controller and state machines.
+1. Calls `GponMgrDml_create()`, which allocates the service object, takes the pointer to the global `GPON_DML_DATA`, and calls `GponMgrDml_Initialize()`.
+
+---
+
+### `GponMgrDml_Initialize()`
+
+#### Purpose
+
+Runs the GPON Manager start-up steps in order. Each step returns early on failure.
+
+#### Processing
+
+1. `GponMgrDml_DataInit()`: sets default values and initialises `mDataMutex` as a recursive mutex.
+2. `GponHal_Init()`: connects to the HAL server.
+3. `GponHal_get_init_data()`: fetches the initial ONT data.
+4. `GponMgr_InternalControlInit()`: starts the controller (see [controller.md](./controller.md)).
+
+The return value of `GponMgrDml_Initialize()` is not checked by its caller, so a failure does not stop plugin registration.
 
 ---
 
@@ -103,67 +114,93 @@ Initialises the backend manager object. Creates the GPON service data model obje
 
 Thread-safe access primitives for the global `GPON_DML_DATA` store. `GetData_locked()` acquires `mDataMutex` and returns a pointer to the global data. `GetData_release()` releases the mutex.
 
-All code that reads or writes the data store — DML functions, HAL callbacks, and state machine threads — must use these two functions as a pair.
+Code that reads or writes the data store (DML functions, HAL callbacks, the controller and the Link SM) uses these two functions as a pair.
 
 ---
 
 ### DML Accessor Functions (`gponmgr_dml_func.c`)
 
-These functions implement the CCSP data model callbacks registered by `GponMgrDml_Init()`. Each function acquires the data store lock, reads the requested value, and releases the lock.
+These functions implement the CCSP data model callbacks registered by `GponMgrDml_Init()`. Most of them take the data store lock with `GponMgrDml_GetData_locked()` and release it before returning.
 
-Selected function signatures:
+Representative signatures:
 
 | Function | Parameters | Return |
 |----------|-----------|--------|
-| `GponPhy_GetParamStringValue()` | `hInsContext`, `ParamName`, `pValue`, `pUlSize` | `ULONG` (0=OK, -1=buffer too small) |
+| `GponPhy_GetParamStringValue()` | `hInsContext`, `ParamName`, `pValue`, `pUlSize` | `ULONG` |
 | `GponPhy_GetParamUlongValue()` | `hInsContext`, `ParamName`, `puLong` | `BOOL` |
 | `GponPhyRxpwr_GetParamIntValue()` | `hInsContext`, `ParamName`, `pInt` | `BOOL` |
-| `GponPhyRxpwr_SetParamIntValue()` | `hInsContext`, `ParamName`, `iValue` | `BOOL` (triggers `GponHal_setParam`) |
-| `GponPhy_GetEntryCount()` | `hInsContext` | `ULONG` (PhysicalMedia count) |
+| `GponPhyRxpwr_SetParamIntValue()` | `hInsContext`, `ParamName`, `iValue` | `BOOL` |
+| `GponPhy_GetEntryCount()` | `hInsContext` | `ULONG` |
 | `GponPhy_GetEntry()` | `hInsContext`, `nIndex`, `pInsNumber` | `ANSC_HANDLE` |
 | `GponVeip_GetParamUlongValue()` | `hInsContext`, `ParamName`, `puLong` | `BOOL` |
 | `GponGtc_GetParamUlongValue()` | `hInsContext`, `ParamName`, `puLong` | `BOOL` |
 | `GponPloam_GetParamStringValue()` | `hInsContext`, `ParamName`, `pValue`, `pUlSize` | `ULONG` |
-| `GponGem_GetEntryCount()` | `hInsContext` | `ULONG` (GEM count) |
+| `GponGem_GetEntryCount()` | `hInsContext` | `ULONG` |
 
-Writable parameters (those with `Set*` counterparts) call `GponHal_setParam()` to propagate the change to the HAL.
+Writable parameters that map to the ONT are pushed to the ONT with `GponHal_setParam()`. The handler checks its result.
 
 ---
 
 ## Data Structures
 
-```c
-// Example only.
-// Replace with actual data structures.
+The data store is defined in `gponmgr_dml_data.h`.
 
-typedef struct _GPON_DML_DATA_
+```c
+#define GPON_DATA_MAX_PM    2
+#define GPON_DATA_MAX_GEM   32
+#define GPON_DATA_MAX_VEIP  2
+
+typedef struct _DML_PHY_MEDIA_CTRL_
 {
-    DML_X_RDK_GPON_DEVICE   device;        // Device-level info (RootDataModelVersion, InterfaceStackNumberOfEntries)
-    DML_X_RDK_GPON          gpon;          // ONT data (PhysicalMedia list, GTC, PLOAM, OMCI, GEM list, VEIP list, TR69)
-    pthread_mutex_t         mDataMutex;    // Protects all fields above
+    DML_PHY_MEDIA   dml;
+    bool            updated;
 }
-GPON_DML_DATA;
+DML_PHY_MEDIA_CTRL_T;
+
+typedef struct _DML_PHY_MEDIA_LIST_
+{
+    UINT                    ulQuantity;
+    DML_PHY_MEDIA_CTRL_T*   pdata[GPON_DATA_MAX_PM];
+}
+DML_PHY_MEDIA_LIST_T;
+
+typedef struct _DML_VEIP_CTRL_
+{
+    DML_VEIP    dml;
+    bool        sm_created;   // TRUE once a Link SM thread has been started for this VEIP
+    bool        updated;
+}
+DML_VEIP_CTRL_T;
+
+typedef struct _DML_VEIP_LIST_
+{
+    UINT                ulQuantity;
+    DML_VEIP_CTRL_T*    pdata[GPON_DATA_MAX_VEIP];
+}
+DML_VEIP_LIST_T;
 
 typedef struct _DML_X_RDK_GPON
 {
-    DML_PHY_MEDIA_LIST_T    PhysicalMedia; // Up to GPON_DATA_MAX_PM=2 entries
+    DML_PHY_MEDIA_LIST_T    PhysicalMedia;
     DML_GTC                 Gtc;
     DML_PLOAM               Ploam;
     DML_OMCI                Omci;
-    DML_GEM_LIST_T          Gem;           // Up to GPON_DATA_MAX_GEM=32 entries
-    DML_VEIP_LIST_T         Veip;          // Up to GPON_DATA_MAX_VEIP=2 entries
+    DML_GEM_LIST_T          Gem;             // up to GPON_DATA_MAX_GEM entries
+    DML_VEIP_LIST_T         Veip;            // up to GPON_DATA_MAX_VEIP entries
     DML_TR69                Tr69;
 }
 DML_X_RDK_GPON;
 
-typedef struct _DML_VEIP_CTRL_
+typedef struct _GPON_DML_DATA_
 {
-    DML_VEIP    dml;        // VEIP data model fields
-    bool        sm_created; // TRUE if a state machine thread exists for this VEIP
-    bool        updated;    // TRUE if data has been refreshed from HAL
+    DML_X_RDK_GPON_DEVICE   device;
+    DML_X_RDK_GPON          gpon;
+    pthread_mutex_t         mDataMutex;      // recursive mutex protecting the whole store
 }
-DML_VEIP_CTRL_T;
+GPON_DML_DATA;
 ```
+
+Each list holds `pdata[]` pointers to its `*_CTRL_T` wrapper. A wrapper holds the TR-181 object and an `updated` flag. Only `DML_VEIP_CTRL_T` also holds `sm_created`, which the Link SM uses to track whether its thread exists.
 
 ---
 
@@ -171,14 +208,14 @@ DML_VEIP_CTRL_T;
 
 ```mermaid
 flowchart TD
-    PLUGINIT["GponMgrDml_Init()\n(COSA plugin entry)"]
-    ACQFUNC["Acquire COSA function pointers\nfrom pPlugInfo->AcquireFunction()"]
+    PLUGINIT["GponMgrDml_Init()<br/>(COSA plugin entry)"]
+    ACQFUNC["Acquire COSA function pointers<br/>from pPlugInfo->AcquireFunction()"]
     CREATEBE["GponMgrDml_BackEndManagerCreate()"]
     INITBE["GponMgrDml_BackEndManagerInitialize()"]
-    CREATEOBJ["GponMgrDml_create()\nAllocate DATAMODEL_GPON_SERVICES"]
-    INITOBJ["GponMgrDml_Initialize()\nDataInit + HalInit + get_init_data + InternalControlInit"]
-    REGFUNC["Register DML functions\npPlugInfo->RegisterFunction() x N"]
-    DONE["Plugin init complete\nCCSP data model active"]
+    CREATEOBJ["GponMgrDml_create()<br/>Allocate service object, then call Initialize"]
+    INITOBJ["GponMgrDml_Initialize()<br/>DataInit, GponHal_Init,<br/>GponHal_get_init_data, GponMgr_InternalControlInit"]
+    REGFUNC["Register DML functions<br/>pPlugInfo->RegisterFunction() x N"]
+    DONE["Return 0<br/>CCSP data model active"]
 
     PLUGINIT --> ACQFUNC
     ACQFUNC --> CREATEBE
@@ -199,24 +236,24 @@ flowchart TD
 |------------|---------|
 | CCSP Framework | `AcquireFunction` / `RegisterFunction` / `PCOSA_PLUGIN_INFO` |
 | `gponmgr_dml_hal.c` | `GponHal_Init()`, `GponHal_get_init_data()`, `GponHal_setParam()` |
-| `gponmgr_dml_internal.c` | `GponMgr_InternalControlInit()` (triggers controller + state machines) |
+| `gponmgr_dml_internal.c` | `GponMgr_InternalControlInit()` (starts the controller) |
 
 ### Consumers
 
 | Consumer | Usage |
 |----------|-------|
-| CCSP CPE Controller | Calls `GponMgrDml_Init()` via the `DSLH_LCB_INTERFACE` at startup |
+| CCSP CPE Controller | Calls `GponMgrDml_Init()` through `DSLH_LCB_INTERFACE.InitLibrary` (set in `ssp_action.c`) |
 | CCSP Message Bus | Invokes registered `GponPhy_*`, `GponVeip_*`, etc. functions for data model access |
-| HAL callbacks (`eventcb_*`) | Write updated values to the data store under mutex |
-| Link state machine | Reads VEIP/PM state from the data store under mutex |
+| HAL callbacks (`eventcb_*`) | Write updated values to the data store under the data lock |
+| Link state machine | Reads and updates the data store under the data lock |
 
 ---
 
 ## Error Handling
 
-| Error | Cause | Recovery |
-|-------|-------|---------|
-| `GponMgrDml_Init()` returns `-1` | Plugin version mismatch | CCSP framework skips this plugin |
-| `AcquireFunction` returns NULL for any required function | COSA framework version incompatibility | Function jumps to `EXIT` label; plugin init fails |
-| `GponMgrDml_BackEndManagerCreate()` returns NULL | Memory allocation failure | Logged; init fails |
-| `GponMgrDml_DataInit()` failure | Memory allocation failure | Propagated upward |
+| Error | Behaviour |
+|-------|-----------|
+| `uMaxVersionSupported` below 1 | `GponMgrDml_Init()` returns `-1` |
+| An `AcquireFunction()` call returns NULL | `GponMgrDml_Init()` returns `-1`; no functions are registered |
+| `GponMgrDml_create()` returns NULL | `GponMgrDml_BackEndManagerInitialize()` still returns success, and the service object is missing |
+| A step in `GponMgrDml_Initialize()` fails | The remaining steps are skipped. The result is ignored by `GponMgrDml_create()`, so `GponMgrDml_Init()` still registers the functions and returns `0`. |

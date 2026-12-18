@@ -1,53 +1,10 @@
 # GPON Manager Architecture
 
-## Component Overview
+## Overview
 
-GPON Manager is the RDK-B data model provider for GPON ONT devices. It is structured as a layered system: a process management layer (SSP), a hardware abstraction layer (HAL), a data model layer (DML), and a runtime control layer comprising the GPON Controller and per-VEIP link state machines.
+GPON Manager is the RDK-B TR-181 data model provider for the GPON ONT. It exposes `Device.X_RDK_ONT.*`, keeps a local copy of ONT state that is fed by the vendor JSON HAL server, and, for each VEIP, brings the upstream WAN or ETH interface up or down.
 
----
-
-## System Context
-
-This diagram shows GPON Manager as a black box and its relationships with external systems.
-
-```mermaid
-graph TB
-    subgraph Platform["RDK-B Platform"]
-        GPON["GPON Manager"]
-    end
-
-    subgraph HW["Hardware Layer"]
-        HAL_SRV["JSON HAL Server\njson_hal_server_gpon"]
-        ONT["GPON ONT\n(vendor firmware)"]
-    end
-
-    subgraph Network["Network Management"]
-        WAN_MGR["WAN Manager"]
-        ETH_MGR["ETH Manager\n(standard mode only)"]
-    end
-
-    subgraph Infra["Platform Infrastructure"]
-        CCSP_BUS["Message Bus\n(D-Bus)"]
-        SYSTEMD["systemd"]
-    end
-
-    GPON <-->|"JSON RPC over TCP:40100"| HAL_SRV
-    HAL_SRV --- ONT
-    GPON <-->|"D-Bus: BaseInterfaceStatus\n(WAN unification mode)"| WAN_MGR
-    GPON <-->|"D-Bus: X_RDK_Interface\n(standard mode)"| ETH_MGR
-    GPON <-->|"D-Bus: data model access,\ncomponent registration"| CCSP_BUS
-    GPON -->|"sd_notify READY=1"| SYSTEMD
-```
-
-### External Dependencies
-
-| System                                   | Interface                  | Notes                                                            |
-| ---------------------------------------- | -------------------------- | ---------------------------------------------------------------- |
-| JSON HAL Server (`json_hal_server_gpon`) | TCP port 40100 (localhost) | Vendor-supplied; port is configurable                            |
-| WAN Manager                              | D-Bus                      | Used in WAN unification mode (`WAN_MANAGER_UNIFICATION_ENABLED`) |
-| ETH Manager                              | D-Bus                      | Used in standard mode only                                       |
-| Message Bus                              | D-Bus (local socket)       | Required for data model access by other components               |
-| systemd                                  | `sd_notify`                | Optional; requires `ENABLE_SD_NOTIFY` build flag                 |
+External dependencies: the JSON HAL server, WAN Manager or ETH Manager, and the CCSP message bus.
 
 ---
 
@@ -55,276 +12,202 @@ graph TB
 
 ```mermaid
 graph TB
-    subgraph ExternalBus["External: Message Bus"]
-        CR["Component Registry"]
-        CCSP_BUS["Message Bus (D-Bus)"]
+    BUS["CCSP Message Bus (D-Bus)"]
+
+    subgraph GPON["GPON Manager"]
+        DML["GPON DML"]
+        HALC["HAL Client"]
+        DATA["Data Store<br/>(mutex-protected)"]
+        SM["Link SM<br/>(one per VEIP)"]
     end
 
-    subgraph ExternalHW["External: Hardware Layer"]
-        HAL_SERVER["json_hal_server_gpon\nTCP Port 40100"]
-        ONT["GPON ONT Hardware"]
-    end
+    HALS["JSON HAL Server<br/>(json_hal_server_gpon)"]
+    AGENT["WAN Manager / ETH Manager"]
 
-    subgraph ExternalWAN["External: Network Management"]
-        WAN_MGR["WAN Manager\n(D-Bus)"]
-        ETH_MGR["ETH Manager\n(D-Bus)"]
-    end
-
-    subgraph DML["TR-181 DML Layer"]
-        PLUGIN["DML Entry Point\ngponmgr_dml_plugin_main.c"]
-        BEMGR["Backend Manager\ngponmgr_dml_backendmgr.c"]
-        OBJ["DML Object\ngponmgr_dml_obj.c"]
-        FUNC["DML Functions\ngponmgr_dml_func.c"]
-        DATA["Data Store\ngponmgr_dml_data.c\n(mutex-protected)"]
-    end
-
-    subgraph CTRL_LAYER["Control Layer"]
-        CTRL["GPON Controller\ngponmgr_controller.c"]
-        LSM1["Link SM Thread\nVEIP 1"]
-        LSM2["Link SM Thread\nVEIP 2"]
-        HAL_ABS["HAL Abstraction\ngponmgr_dml_hal.c"]
-        HAL_PARAM["HAL Param Mapper\ngponmgr_dml_hal_param.c"]
-        ETH_IFACE["ETH/WAN Iface\ngponmgr_dml_eth_iface.c"]
-    end
-
-    CCSP_BUS <--> PLUGIN
-    CR <--> PLUGIN
-    PLUGIN --> BEMGR
-    BEMGR --> OBJ
-    OBJ --> DATA
-    OBJ --> CTRL
-    FUNC <--> DATA
-    CTRL --> HAL_ABS
-    CTRL --> LSM1
-    CTRL --> LSM2
-    LSM1 <--> DATA
-    LSM2 <--> DATA
-    LSM1 --> ETH_IFACE
-    LSM2 --> ETH_IFACE
-    HAL_ABS <--> HAL_PARAM
-    HAL_PARAM --> DATA
-    HAL_ABS <-->|"JSON RPC"| HAL_SERVER
-    HAL_SERVER --- ONT
-    ETH_IFACE <-->|"D-Bus"| WAN_MGR
-    ETH_IFACE <-->|"D-Bus"| ETH_MGR
+    BUS <-->|"Device.X_RDK_ONT.*"| DML
+    DML <--> DATA
+    HALC <--> DATA
+    HALC <-->|"JSON-RPC"| HALS
+    HALC -->|"VEIP callbacks start SM"| SM
+    SM -->|"get_veip()"| HALC
+    SM <--> DATA
+    SM <-->|"D-Bus"| AGENT
 ```
 
 ---
 
-## Component Responsibilities
+## Components
 
-### DML Layer (`source/TR-181/middle_layer_src/`)
-
-- Mutex-protected in-memory GPON data store.
-- All `Device.X_RDK_ONT.*` parameter get/set implementations.
-- Data model object lifecycle.
-
-### Control Layer (`source/GponManager/`)
-
-- HAL event subscription and initial configuration dispatch.
-- Per-VEIP link state machine management.
-- WAN/ETH interface provisioning.
-
-### HAL Abstraction (`source/TR-181/middle_layer_src/gponmgr_dml_hal.c`)
-
-- `json_hal_client` initialisation and connection management.
-- Typed query functions for each ONT subsystem.
-- Event callback registration and dispatch.
-- HAL parameter mapping from JSON to data store structures.
+| Component | Source | Role | Details |
+|-----------|--------|------|---------|
+| SSP | `source/GponManager/ssp_main.c`, `ssp_action.c` | Process start-up, bus registration, signal handling | [ssp.md](../components/ssp.md) |
+| Controller | `source/GponManager/gponmgr_controller.c` | Subscribes to HAL events and sends the initial HAL configuration | [controller.md](../components/controller.md) |
+| Link SM | `source/GponManager/gponmgr_link_state_machine.c` | Per-VEIP link state (`GSM_LINK_DOWN` / `GSM_LINK_UP`) | [link-state-machine.md](../components/link-state-machine.md) |
+| Data model layer | `source/TR-181/middle_layer_src/gponmgr_dml_*.c` | TR-181 parameters and the shared data store | [data-model-layer.md](../components/data-model-layer.md) |
+| HAL abstraction | `source/TR-181/middle_layer_src/gponmgr_dml_hal.c` | JSON-RPC client, HAL queries and event callbacks | [hal-abstraction.md](../components/hal-abstraction.md) |
+| ETH/WAN interface | `source/TR-181/middle_layer_src/gponmgr_dml_eth_iface.c` | D-Bus calls to WAN Manager or ETH Manager | [eth-iface.md](../components/eth-iface.md) |
 
 ---
 
-## Data Flow Architecture
+## Communication
+
+### Inside GPON Manager
+
+All components share one `GPON_DML_DATA` store, guarded by a recursive mutex. Code takes the lock with `GponMgrDml_GetData_locked()` and releases it with `GponMgrDml_GetData_release()`.
+
+- DML get/set handlers read and write the store.
+- HAL event callbacks update the store when the ONT reports a change.
+- The Link SM is started by HAL VEIP callbacks. The controller does not start it directly.
+
+### With the ONT (HAL)
+
+GPON Manager talks to `json_hal_server_gpon` over JSON-RPC, using the `json_hal` client library.
+
+- At start-up it queries the `Device.X_RDK_ONT.*` objects and stores them in the data store.
+- It then subscribes to `onChange` events for PhysicalMedia status and alarms, VEIP administrative and operational state, and PLOAM registration state.
+- The HAL server sends events back, and the library runs the `eventcb_*` callbacks, which update the store.
+
+### With WAN Manager / ETH Manager (generic WAN-agent contract)
+
+This section describes how GPON Manager works with any WAN agent. Other component pages link here rather than repeating it.
+
+- Transport is CCSP D-Bus. GPON Manager reads and writes the agent's `Device.*` parameters with `Gponmgr_eth_getParams()` and `Gponmgr_eth_setParams()`.
+- The mode is selected by `WAN_MANAGER_UNIFICATION_ENABLED`:
+  - **Unified (WAN unification):** WAN Manager already has an interface entry for the VEIP. GPON Manager finds the entry whose `Name` matches the VEIP `InterfaceName`, checks that its `BaseInterface` equals the VEIP lower layer (`Device.X_RDK_ONT.Veip.<n>`), and sets `BaseInterfaceStatus` to `Up` or `Down`.
+  - **Standard:** GPON Manager creates an ETH Manager interface (`Device.Ethernet.X_RDK_Interface.<n>`) when one does not already exist, sets its `Name` and `LowerLayers`, writes the CPE name into WAN Manager, and sets `Enable`.
+- GPON Manager reports only the physical (VEIP) link state. The agent owns the interface-level behaviour.
+
+---
+
+## Threads
+
+| Thread | Started by | Role |
+|--------|------------|------|
+| Main | Process start | Initialisation (`cmd_dispatch('e')`, `Cdm_Init`). Then a `sleep(30)` loop in daemon mode, or a command loop with `-c`. |
+| HAL client | `json_hal` library (`json_hal_client_run`) | Receives HAL events and runs the `eventcb_*` callbacks. The thread is created inside the library, not in this repository. |
+| Link SM (VEIP 1, VEIP 2) | `pthread_create` in `GponMgr_Link_StateMachine_Start()`, called from the VEIP callbacks | Detached. Polls every 500 ms. Exits when `sm_running` becomes FALSE. |
+
+There are no other developer-created threads. The sysevent listener in `gponmgr_dml_backendmgr.c` is commented out.
+
+```mermaid
+graph LR
+    MAIN["Main thread<br/>init, then sleep loop"]
+    HALT["HAL client thread<br/>runs eventcb_*"]
+    SM1["Link SM thread<br/>VEIP 1"]
+    SM2["Link SM thread<br/>VEIP 2"]
+    MUTEX[("Data store mutex<br/>(recursive)")]
+
+    HALT -->|"pthread_create if not sm_created"| SM1
+    HALT -->|"pthread_create if not sm_created"| SM2
+    MAIN <-->|"lock / release"| MUTEX
+    HALT <-->|"lock / release"| MUTEX
+    SM1 <-->|"lock / release"| MUTEX
+    SM2 <-->|"lock / release"| MUTEX
+```
+
+The `sm_created` flag is set when a Link SM thread is started and cleared when the thread cleans up. A later VEIP event can therefore start the thread again.
+
+---
+
+## Link SM and HAL Interaction
+
+The HAL client and the Link SM talk in both directions. HAL events write the data store and start the Link SM. The Link SM reads the store, queries HAL when it needs fresh VEIP data, and updates the WAN or ETH agent.
 
 ```mermaid
 sequenceDiagram
-    participant PLATFORM as Platform
-    participant DML as DML Layer
-    participant DATA as Data Store
-    participant HAL as HAL Abstraction
-    participant HALSRV as JSON HAL Server
+    participant HALS as JSON HAL Server
+    participant CB as HAL client (eventcb_*)
+    participant DATA as Data store
+    participant SM as Link SM (per VEIP)
+    participant AGT as WAN / ETH Manager
 
-    Note over DML,HALSRV: Initialisation Phase
-    DML->>HAL: GponHal_Init()
-    HAL->>HALSRV: json_hal_client_init() + run()
-    HAL-->>DML: Connected
-
-    DML->>HAL: GponHal_get_init_data()
-    HAL->>HALSRV: getParameters (PhysicalMedia, GTC, PLOAM, OMCI, GEM, VEIP, TR69)
-    HALSRV-->>HAL: getParametersResponse (JSON)
-    HAL->>DATA: Map_hal_dml_* (populate data store)
-    HAL-->>DML: Init data populated
-
-    Note over HAL,HALSRV: Runtime Event Subscription
-    HAL->>HALSRV: subscribeEvent (PM.Status, PM.Alarm, VEIP.AdminState, VEIP.OperState, Ploam.RegistrationState)
-
-    Note over HALSRV,DATA: Runtime Event Processing
-    HALSRV-->>HAL: publishEvent (onChange)
-    HAL->>DATA: eventcb_* (update data store under mutex)
-
-    Note over PLATFORM,DATA: Parameter Access
-    PLATFORM->>DML: GetParamValue (Device.X_RDK_ONT.*)
-    DML->>DATA: GponMgrDml_GetData_locked()
-    DATA-->>DML: Locked data pointer
-    DML-->>PLATFORM: Parameter value
-    DML->>DATA: GponMgrDml_GetData_release()
-```
-
----
-
-## Threading Model
-
-```mermaid
-graph TB
-    MAIN["Main Thread\n(daemon sleep loop, 30s interval)\nssp_main.c"]
-    SM1["Link SM Thread - VEIP 1\nGponMgr_Link_SM_Thread()\n500ms poll loop"]
-    SM2["Link SM Thread - VEIP 2\nGponMgr_Link_SM_Thread()\n500ms poll loop"]
-
-    MAIN -->|"pthread_create per VEIP"| SM1
-    MAIN -->|"pthread_create per VEIP"| SM2
-```
-
-### Thread Responsibilities
-
-#### Main Thread
-
-Runs the daemon sleep loop (`while(1) { sleep(30); }` in daemon mode). All initialisation — HAL startup, DML registration, controller setup — completes synchronously during startup before the loop is entered. Signal handlers are installed on the main thread.
-
-#### Link State Machine Threads
-
-One thread is created per VEIP interface by `GponMgr_Link_StateMachine_Start()`. Each thread is detached (`pthread_detach`). The thread runs a `select()`-based timer loop with a 500 ms timeout. On each wake, it acquires the global data store mutex, evaluates the current state, performs any required transitions, and releases the mutex. The thread exits when `sm_running` is set to `FALSE` (on transition to `GSM_EXIT`).
-
----
-
-## Message Flow Patterns
-
-### Link State Machine Lifecycle
-
-```mermaid
-flowchart TD
-    INIT["GponMgr_Link_StateMachine_Start()\nInitialise GPON_LINK_SM_CTRL_T"]
-    START["gpon_sm_transition_Start()\nsm_running = true\n→ GSM_LINK_DOWN"]
-    POLL["500ms select() wait"]
-    LOCK["GponMgrDml_GetData_locked()"]
-    STATE_DOWN["Gpon_Link_Down_State()"]
-    STATE_UP["Gpon_Link_Up_State()"]
-    CHK_ENABLED["check_gpon_veip_interface_enabled()"]
-    CHK_UP["check_gpon_veip_interface_up()"]
-    T_UP["gpon_sm_transition_LinkDown_to_LinkUp()\ngpon_config_veip_interface()"]
-    T_DOWN["gpon_sm_transition_LinkUp_to_LinkDown()\ngpon_disable_veip_interface()"]
-    EXIT["gpon_sm_transition_Exit()\nsm_running = false"]
-    RELEASE["GponMgrDml_GetData_release()"]
-    CLEANUP["GponMgr_Link_SM_Cleanup()"]
-
-    INIT --> START
-    START --> POLL
-    POLL --> LOCK
-    LOCK --> STATE_DOWN
-    LOCK --> STATE_UP
-    STATE_DOWN --> CHK_ENABLED
-    CHK_ENABLED -->|"Unlocked"| CHK_UP
-    CHK_ENABLED -->|"Locked"| EXIT
-    CHK_UP -->|"Up + no LOS"| T_UP
-    CHK_UP -->|"Down or LOS"| RELEASE
-    T_UP --> RELEASE
-    STATE_UP --> CHK_ENABLED
-    CHK_ENABLED -->|"Locked"| T_DOWN
-    T_DOWN --> RELEASE
-    RELEASE --> POLL
-    EXIT --> CLEANUP
-```
-
----
-
-## Error Recovery Flow
-
-```mermaid
-flowchart TD
-    ERR["Error Detected"]
-    TYPE{Error Type}
-
-    ERR --> TYPE
-
-    TYPE -->|"HAL connection failure\n(init)"| RETRY["Retry up to 10x\n(1s intervals)"]
-    RETRY -->|"Max retries exceeded"| FAIL1["Return ANSC_STATUS_FAILURE\nLog error"]
-
-    TYPE -->|"HAL data not initialised"| LOOP["Retry in loop\n(no limit)\nuntil valid data"]
-    LOOP -->|"Valid data received"| OK["Continue initialisation"]
-
-    TYPE -->|"HAL event subscribe failure"| ABORT["Abort subscription loop\nReturn failure\nLog error"]
-
-    TYPE -->|"State machine thread failure"| LOG["Log error\nReturn ANSC_STATUS_FAILURE\nNo SM for that VEIP"]
-
-    TYPE -->|"Signal (SIGSEGV/SIGBUS etc.)"| BT["Print stack backtrace\nExit process"]
-```
-
----
-
-## Interface Architecture
-
-```mermaid
-graph TB
-    subgraph DML_API["TR-181 DML API"]
-        GetStr["GponPhy_GetParamStringValue()"]
-        GetUlong["GponPhy_GetParamUlongValue()"]
-        GetInt["GponPhyRxpwr_GetParamIntValue()"]
-        SetInt["GponPhyRxpwr_SetParamIntValue()"]
-        GetEntry["GponPhy_GetEntry()"]
-        Sync["GponPhy_Synchronize()"]
+    HALS-->>CB: onChange (VEIP AdminState / OperState, PM Status / Alarm)
+    CB->>DATA: lock, update value, release
+    opt VEIP is Unlock (or OperState event in unified mode) and sm_created is FALSE
+        CB->>SM: GponMgr_Link_StateMachine_Start()
     end
 
-    subgraph HAL_API["HAL API (Internal)"]
-        HalInit["GponHal_Init()"]
-        HalGetPm["GponHal_get_pm()"]
-        HalGetVeip["GponHal_get_veip()"]
-        HalGetPloam["GponHal_get_ploam()"]
-        HalGetGem["GponHal_get_gem()"]
-        HalSub["GponHal_Event_Subscribe()"]
-        HalSet["GponHal_setParam()"]
+    loop every 500 ms
+        SM->>DATA: lock, read AdminState, OperState and PM LOS
+        alt state DOWN, Unlock, Up and no LOS
+            SM->>HALS: GponHal_get_veip() (blocking RPC, data store lock held)
+            HALS-->>SM: VEIP data
+            SM->>DATA: store VEIP data
+            SM->>AGT: link Up (unified) or add and enable ETH interface
+            Note over SM: state becomes UP
+        else state UP, and Locked, not Up, or LOS
+            SM->>AGT: link Down (unified) or disable ETH interface
+            Note over SM: state becomes DOWN
+        else state DOWN and Locked
+            Note over SM: thread exits (sm_running = FALSE)
+        end
+        SM->>DATA: release
     end
-
-    subgraph DATA_API["Data Store API"]
-        Lock["GponMgrDml_GetData_locked()"]
-        Release["GponMgrDml_GetData_release()"]
-        Init["GponMgrDml_DataInit()"]
-    end
-
-    DML_API --> DATA_API
-    DML_API --> HAL_API
-    HAL_API --> DATA_API
 ```
 
 ---
 
-## Security Architecture
+## Initialisation
 
-```mermaid
-graph TB
-    BUS["Message Bus\n(D-Bus, local socket)"]
-    SSP["GPON Manager Process"]
-    HAL_SRV["JSON HAL Server\n(localhost TCP 40100)"]
-    SYS["System Commands\n(v_secure_system)"]
+1. `main()` calls `cmd_dispatch('e')`, which runs `ssp_create()` and `ssp_engage()`.
+   - `ssp_create()` creates the DSLH controller and sets `InitLibrary` to `GponMgrDml_Init`.
+   - `ssp_engage()` registers the data model on the bus. Health moves from Yellow to Green on success.
+2. The CCSP framework calls `GponMgrDml_Init()`, which runs `GponMgrDml_Initialize()`:
+   1. `GponMgrDml_DataInit()` initialises the data store and its mutex.
+   2. `GponHal_Init()`:
+      - Under WAN unification, it starts `json_hal_server_gpon`.
+      - It calls `json_hal_client_init()` and `json_hal_client_run()`.
+      - It waits for the connection, retrying up to 10 times with a 1 s sleep between attempts.
+   3. `GponHal_get_init_data()` loads all ONT objects. It loops without a delay until a PhysicalMedia instance reports a vendor name and `PonMode` `GPON`.
+   4. `GponMgr_InternalControlInit()` calls `GponMgr_Controller_Init()`, which subscribes to HAL events and then sends the HAL configuration. A failure here is logged, and `GponMgr_InternalControlInit()` still returns success.
+3. `main()` calls `Cdm_Init()`. If `ENABLE_SD_NOTIFY` is set, it sends `sd_notify(READY=1)`. It then creates `/tmp/GponMgrDml_Initialized`.
 
-    BUS -->|"Local IPC only"| SSP
-    SSP -->|"localhost TCP only"| HAL_SRV
-    SSP -->|"secure_wrapper"| SYS
+---
+
+## Data Model
+
+The data store is one `GPON_DML_DATA` object (`gponmgr_dml_data.h`). Lists hold pointers to `_CTRL_T` wrappers. Each wrapper holds the TR-181 object plus internal state such as `updated`, or `sm_created` for VEIP.
+
+```c
+#define GPON_DATA_MAX_PM    2
+#define GPON_DATA_MAX_GEM   32
+#define GPON_DATA_MAX_VEIP  2
+
+typedef struct _DML_VEIP_CTRL_ {
+    DML_VEIP    dml;
+    bool        sm_created;   /* a Link SM thread exists for this VEIP */
+    bool        updated;
+} DML_VEIP_CTRL_T;
+
+typedef struct _DML_VEIP_LIST_ {
+    UINT                ulQuantity;
+    DML_VEIP_CTRL_T*    pdata[GPON_DATA_MAX_VEIP];
+} DML_VEIP_LIST_T;
+
+typedef struct _DML_X_RDK_GPON_ {
+    DML_PHY_MEDIA_LIST_T    PhysicalMedia;   /* list of DML_PHY_MEDIA_CTRL_T */
+    DML_GTC                 Gtc;
+    DML_PLOAM               Ploam;
+    DML_OMCI                Omci;
+    DML_GEM_LIST_T          Gem;             /* list of DML_GEM_CTRL_T */
+    DML_VEIP_LIST_T         Veip;            /* list of DML_VEIP_CTRL_T */
+    DML_TR69                Tr69;
+} DML_X_RDK_GPON;
+
+typedef struct _GPON_DML_DATA_ {
+    DML_X_RDK_GPON_DEVICE   device;
+    DML_X_RDK_GPON          gpon;
+    pthread_mutex_t         mDataMutex;      /* recursive */
+} GPON_DML_DATA;
 ```
-
-- All CCSP communication is over the local D-Bus socket; no external network exposure.
-- HAL server communication is over localhost TCP only.
-- System command execution uses the `v_secure_system()` wrapper (`secure_wrapper` library) to prevent command injection.
 
 ---
 
 ## Build Variants
 
-Two significant build-time variants change runtime behaviour:
+| Macro | Effect |
+|-------|--------|
+| `WAN_MANAGER_UNIFICATION_ENABLED` | Uses WAN Manager `Device.X_RDK_WanManager.Interface.<n>` (see [WAN and ETH agent contract](#with-wan-manager--eth-manager-generic-wan-agent-contract)). Also enables the VEIP OperationalState callback, loads `gpon_manager_wan_unify_conf.json`, and starts `json_hal_server_gpon`. |
 
-| Macro                             | Effect                                                                                                                                                                      |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WAN_MANAGER_UNIFICATION_ENABLED` | Uses WAN Manager (`Device.X_RDK_WanManager.Interface.*`) instead of ETH Manager for link status; adds `PhysicalMedia.Enable`, `Alias`, `LowerLayers`, `Upstream` parameters |
-| `ENABLE_SD_NOTIFY`                | Sends `sd_notify(READY=1)` to systemd after successful initialisation                                                                                                       |
-| `INCLUDE_BREAKPAD`                | Delegates crash signal handling to Breakpad exception handler                                                                                                               |
-| `_COSA_SIM_`                      | Enables PC simulation mode (empty subsystem prefix)                                                                                                                         |
+For configuration file details, see [configuration-guide.md](../configuration-guide.md).
 
-For steps to add new data model parameters or integrate on a new platform, see [configuration-guide.md](../configuration-guide.md).

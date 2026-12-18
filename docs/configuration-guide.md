@@ -1,50 +1,27 @@
 # GPON Manager Configuration Guide
 
-## Overview
+GPON Manager is configured by one build flag, one JSON runtime config, one HAL schema, and the data model XML.
 
-GPON Manager is configured through JSON runtime configuration files, a TR-181 data model XML file, and build-time preprocessor macros. Runtime configuration controls the HAL server connection; the XML file defines the data model object tree; build macros select the operational mode.
+## 1. Deployment Mode
 
----
-
-## Platform Integration Guide
-
-This section is a task-oriented onboarding guide for integrating GPON Manager onto a new platform. The reference tables that follow provide full parameter details.
-
-### Step 1 — Choose Your Deployment Mode
-
-GPON Manager supports two deployment modes, selected at compile time.
-
-| Mode            | Macro                             | WAN Interface Management                            |
+| Mode            | Build flag                        | WAN interface management                            |
 | --------------- | --------------------------------- | --------------------------------------------------- |
 | Standard        | _(not defined)_                   | ETH Manager (`Device.Ethernet.X_RDK_Interface.*`)   |
 | WAN Unification | `WAN_MANAGER_UNIFICATION_ENABLED` | WAN Manager (`Device.X_RDK_WanManager.Interface.*`) |
 
-Choose based on which WAN management stack your platform uses. If you are targeting a modern RDK-B stack with WAN Manager Unification, define `WAN_MANAGER_UNIFICATION_ENABLED` in your build configuration.
+The flag is set by the platform build (it is not set in `configure.ac`). It selects the config file, HAL schema, WAN interface path, and extra `PhysicalMedia` fields.
 
----
+## 2. Files to Deploy
 
-### Step 2 — Configure Build Flags
+Only the files for the chosen mode are used.
 
-Set these preprocessor macros in your platform's build configuration (`configure.ac` or Yocto recipe):
+| File                                   | Standard                                  | WAN Unification                                   |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------- |
+| Runtime config (`/etc/rdk/conf/`)      | `config/gpon_manager_conf.json`           | `config/gpon_manager_wan_unify_conf.json`         |
+| HAL schema (`/etc/rdk/schemas/`)       | `hal_schema/gpon_hal_schema.json`         | `hal_schema/gpon_wan_unify_hal_schema.json`       |
+| Data model XML                         | `config/RdkGponManager.xml`               | `config/RdkGponManager.xml`                       |
 
-| Macro                             | When to Set                                      |
-| --------------------------------- | ------------------------------------------------ |
-| `WAN_MANAGER_UNIFICATION_ENABLED` | Platform uses the unified WAN Manager stack      |
-| `ENABLE_SD_NOTIFY`                | Process is managed by systemd with `Type=notify` |
-| `INCLUDE_BREAKPAD`                | Platform has Breakpad crash reporting            |
-
----
-
-### Step 3 — Deploy Runtime Configuration Files
-
-Copy the correct configuration file to the target filesystem. Both files must be present regardless of build mode.
-
-| Mode            | Source File                               | Target Path                                      |
-| --------------- | ----------------------------------------- | ------------------------------------------------ |
-| Standard        | `config/gpon_manager_conf.json`           | `/etc/rdk/conf/gpon_manager_conf.json`           |
-| WAN Unification | `config/gpon_manager_wan_unify_conf.json` | `/etc/rdk/conf/gpon_manager_wan_unify_conf.json` |
-
-Edit the config file for your platform:
+Runtime config:
 
 ```json
 {
@@ -53,353 +30,115 @@ Edit the config file for your platform:
 }
 ```
 
-- **`server_port`** — must match the port your JSON HAL server listens on.
-- **`hal_schema_path`** — must point to the schema file that matches your HAL server version.
+| Key               | Description                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `hal_schema_path` | Schema used by the external JSON HAL client library. Its version must match the vendor HAL server. |
+| `server_port`     | Port of the JSON HAL server (`40100` as shipped). Handled by the external JSON HAL library.         |
 
----
+The XML is registered at startup through `RegisterCcspDataModel2()`.
 
-### Step 4 — Deploy HAL Schema Files
-
-Copy the schema files. These are consumed by the HAL client library to validate JSON RPC messages.
-
-| Mode            | Source File                                 | Target Path                                       |
-| --------------- | ------------------------------------------- | ------------------------------------------------- |
-| Standard        | `hal_schema/gpon_hal_schema.json`           | `/etc/rdk/schemas/gpon_hal_schema.json`           |
-| WAN Unification | `hal_schema/gpon_wan_unify_hal_schema.json` | `/etc/rdk/schemas/gpon_wan_unify_hal_schema.json` |
-
-> The schema version (`"0.0.1"` in the schema file) must match what your vendor HAL server advertises.
-
----
-
-### Step 5 — Deploy the Data Model XML
-
-Copy `config/RdkGponManager.xml` to the platform's data model directory. This file defines the `Device.X_RDK_ONT.*` object tree and is loaded at runtime by the data model registration layer.
-
----
-
-### Step 6 — Verify Integration
-
-```bash
-# Confirm the process started and wrote its PID file
-cat /var/tmp/gponmanager.pid
-
-# Query data model parameters (if dmcli is available)
-dmcli eRT getv Device.X_RDK_ONT.PhysicalMedia.1.Status
-dmcli eRT getv Device.X_RDK_ONT.Ploam.RegistrationState
-dmcli eRT getv Device.X_RDK_ONT.Veip.1.OperationalState
-```
-
-The sentinel file `/tmp/GponMgrDml_Initialized` is created after successful data model initialisation. Other components can poll this file for startup ordering.
-
----
-
-### Step 7 — Adding New Data Model Parameters
-
-To expose new ONT hardware parameters through `Device.X_RDK_ONT.*`:
-
-1. **`gponmgr_dml_hal_param.c`** — Implement a `Map_hal_dml_*` function that maps the JSON HAL response fields to the data store structure.
-2. **`gponmgr_dml_hal.c`** — Add a `GponHal_get_*` query function that calls the HAL and invokes your mapper.
-3. **`gponmgr_dml_func.c`** — Add `GetParam*Value` / `SetParam*Value` accessor and mutator functions for the DML layer.
-4. **`config/RdkGponManager.xml`** — Declare the new parameter in the data model XML with its type and access permissions.
-5. **`gponmgr_dml_data.h` / `gponmgr_dml_data.c`** — Add the field to the relevant data store struct and initialise it in `GponMgrDml_DataInit()`.
-
----
-
-## Configuration Architecture
-
-```text
-/etc/rdk/conf/
-├── gpon_manager_conf.json           (standard mode)
-└── gpon_manager_wan_unify_conf.json (WAN unification mode)
-
-/etc/rdk/schemas/
-├── gpon_hal_schema.json             (standard mode HAL schema)
-└── gpon_wan_unify_hal_schema.json   (WAN unification mode HAL schema)
-
-Source tree:
-config/
-├── gpon_manager_conf.json
-├── gpon_manager_wan_unify_conf.json
-└── RdkGponManager.xml
-
-hal_schema/
-├── gpon_hal_schema.json
-└── gpon_wan_unify_hal_schema.json
-```
-
----
-
-## Configuration Reference
-
-### JSON Configuration Files
-
-#### Standard Mode: `gpon_manager_conf.json`
-
-```json
-{
-  "hal_schema_path": "/etc/rdk/schemas/gpon_hal_schema.json",
-  "server_port": 40100
-}
-```
-
-#### WAN Unification Mode: `gpon_manager_wan_unify_conf.json`
-
-```json
-{
-  "hal_schema_path": "/etc/rdk/schemas/gpon_wan_unify_hal_schema.json",
-  "server_port": 40100
-}
-```
-
----
-
-## Configuration Parameters
-
-### JSON Configuration File Parameter Reference
-
-| Parameter         | Type    | Default                                 | Description                                                                                        |
-| ----------------- | ------- | --------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `hal_schema_path` | string  | `/etc/rdk/schemas/gpon_hal_schema.json` | Absolute path to the JSON HAL schema file. Used by the HAL client to validate JSON RPC messages.   |
-| `server_port`     | integer | `40100`                                 | TCP port on which the JSON HAL server listens. GPON Manager connects to `localhost:<server_port>`. |
-
-### Build-Time Configuration
-
-| Macro                             | Type         | Default      | Description                                                                                                                                                                               |
-| --------------------------------- | ------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WAN_MANAGER_UNIFICATION_ENABLED` | preprocessor | Not defined  | When defined, enables WAN Manager unification mode. Changes the active config file, HAL schema, WAN interface management approach, and adds additional DML parameters to `PhysicalMedia`. |
-| `ENABLE_SD_NOTIFY`                | preprocessor | Not defined  | When defined, sends `sd_notify(READY=1)` to systemd after successful initialisation.                                                                                                      |
-| `INCLUDE_BREAKPAD`                | preprocessor | Not defined  | When defined, uses Breakpad for crash reporting. Replaces standard signal handlers for `SIGSEGV`, `SIGBUS`, etc.                                                                          |
-| `_COSA_SIM_`                      | preprocessor | Not defined  | When defined, uses an empty subsystem prefix. Intended for PC simulation environments.                                                                                                    |
-| `GIT_VERSION`                     | preprocessor | Build system | Compiled-in version string logged at startup.                                                                                                                                             |
-
-### Component Identity Constants
-
-These are defined in `source/GponManager/ssp_internal.h` and are not runtime-configurable.
-
-| Constant                         | Value                               | Description                         |
-| -------------------------------- | ----------------------------------- | ----------------------------------- |
-| `COMPONENT_ID_GPON_MANAGER`      | `com.cisco.spvtg.ccsp.gponmanager`  | CCSP component identifier           |
-| `COMPONENT_NAME_GPON_MANAGER`    | `com.cisco.spvtg.ccsp.gponmanager`  | CCSP component name                 |
-| `COMPONENT_VERSION_GPON_MANAGER` | `1`                                 | CCSP component version              |
-| `COMPONENT_PATH_GPON_MANAGER`    | `/com/cisco/spvtg/ccsp/gponmanager` | D-Bus object path                   |
-| `MESSAGE_BUS_CONFIG_FILE`        | `msg_daemon.cfg`                    | CCSP message bus configuration file |
-
-### HAL Connection Constants
-
-Defined in `source/TR-181/middle_layer_src/gponmgr_dml_hal.c`.
-
-| Constant                         | Value       | Description                                                           |
-| -------------------------------- | ----------- | --------------------------------------------------------------------- |
-| `HAL_CONNECTION_RETRY_MAX_COUNT` | `10`        | Maximum number of HAL server connection retries during initialisation |
-| `DML_GTC_FETCH_INTERVAL`         | `10`        | GTC statistics refresh interval (seconds)                             |
-| `GPON_LINK_SM_LOOP_TIMEOUT`      | `500000` µs | Link state machine polling interval (500 ms)                          |
-
-### Data Store Limits
-
-Defined in `source/TR-181/middle_layer_src/gponmgr_dml_data.h`.
-
-| Constant             | Value | Description                               |
-| -------------------- | ----- | ----------------------------------------- |
-| `GPON_DATA_MAX_PM`   | `2`   | Maximum number of PhysicalMedia instances |
-| `GPON_DATA_MAX_GEM`  | `32`  | Maximum number of GEM port instances      |
-| `GPON_DATA_MAX_VEIP` | `2`   | Maximum number of VEIP instances          |
-
----
-
-## TR-181 Data Model Configuration
-
-The data model is defined in `config/RdkGponManager.xml` and is loaded at startup by the data model registration layer.
-
-### Data Model Namespace
+## 3. Data Model
 
 ```text
 Device.X_RDK_ONT.
-├── PhysicalMedia.{i}.         (dynamicTable, max 128 per XML; bounded by GPON_DATA_MAX_PM=2)
-│   ├── Cage
-│   ├── ModuleVendor
-│   ├── ModuleName
-│   ├── ModuleVersion
-│   ├── ModuleFirmwareVersion
-│   ├── PonMode
-│   ├── Connector
-│   ├── NominalBitRateDownstream
-│   ├── NominalBitRateUpstream
-│   ├── Status
-│   ├── RedundancyState
-│   ├── RxPower.
-│   │   ├── SignalLevel
-│   │   ├── SignalLevelLowerThreshold  (writable)
-│   │   └── SignalLevelUpperThreshold  (writable)
-│   ├── TxPower.
-│   │   ├── SignalLevel
-│   │   ├── SignalLevelLowerThreshold  (writable)
-│   │   └── SignalLevelUpperThreshold  (writable)
-│   ├── Voltage.VoltageLevel
-│   ├── Bias.CurrentBias
-│   ├── Temperature.CurrentTemp
-│   ├── PerformanceThreshold.
-│   │   ├── SignalFail
-│   │   └── SignalDegrade
-│   └── Alarm.
-│       ├── RDI, PEE, LOS, LOF, DACT, DIS, MIS, MEM, SUF, SF, SD, LCDG, TF, ROGUE
-├── Gtc.
-│   ├── CorrectedFecBytes, CorrectedFecCodeWords, UnCorrectedFecCodeWords
-│   ├── TotalFecCodeWords, HecErrorCount, PSBdHecErrors, FrameHecErrors, FramesLost
-├── Ploam.
-│   ├── OnuId, VendorId, SerialNumber, RegistrationState
-│   ├── ActivationCounter, TxMessageCount, RxMessageCount, MicErrors
-│   └── RegistrationTimers. (TO1, TO2)
-├── Omci.
-│   ├── RxBaseLineMessageCountValid, RxExtendedMessageCountValid, MicErrors
-├── Gem.{i}.
-│   ├── PortId, TrafficType, TransmittedFrames, ReceivedFrames
-│   └── EthernetFlow. (Ingress.*, Egress.*)
-├── Veip.{i}.
-│   ├── MeId, AdministrativeState, OperationalState
-│   ├── InterDomainName, InterfaceName
-│   └── EthernetFlow. (Ingress.*, Egress.*)
-└── TR69.
-    ├── url, AssociatedTag
+├── PhysicalMedia.{i}.   (XML maxInstance 128; data store holds 2)
+│   ├── module info, Status, RedundancyState, PonMode, bit rates
+│   ├── RxPower. / TxPower.   (SignalLevel, writable Lower/Upper thresholds)
+│   ├── Voltage. / Bias. / Temperature. / PerformanceThreshold.
+│   └── Alarm.   (RDI, PEE, LOS, LOF, DACT, DIS, MIS, MEM, SUF, SF, SD, LCDG, TF, ROGUE)
+├── Gtc.     FEC and HEC counters
+├── Ploam.   OnuId, RegistrationState, counters, RegistrationTimers
+├── Omci.    message counters
+├── Gem.{i}. (data store holds 32)  PortId, TrafficType, EthernetFlow
+├── Veip.{i}. (data store holds 2)  AdministrativeState, OperationalState, InterfaceName, EthernetFlow
+└── TR69.    url, AssociatedTag
 ```
 
-**WAN Unification Mode Additional Parameters** (when `WAN_MANAGER_UNIFICATION_ENABLED` is defined):
+WAN Unification adds `Enable`, `Alias`, `LowerLayers` (writable) and `Upstream`, `LastChange` to `PhysicalMedia.{i}.`.
 
-Added to `PhysicalMedia.{i}.`:
-
-- `Enable` (boolean, writable)
-- `Alias` (string, writable)
-- `LowerLayers` (string, writable)
-- `Upstream` (boolean)
-- `LastChange` (unsignedInt)
-
----
-
-## WAN Manager Integration Parameters
+## 4. WAN / ETH Manager Parameters
 
 Defined in `source/TR-181/middle_layer_src/gponmgr_dml_eth_iface.h`.
 
-### Standard Mode
+**WAN Unification** (GPON Manager reads the WAN interface list, matches the VEIP `InterfaceName`, checks `BaseInterface`, then writes the status):
 
-| Parameter          | Path                                                     | Description                  |
-| ------------------ | -------------------------------------------------------- | ---------------------------- |
-| WAN NOE            | `Device.X_RDK_WanManager.CPEInterfaceNumberOfEntries`    | Number of WAN CPE interfaces |
-| WAN IF Name        | `Device.X_RDK_WanManager.CPEInterface.%d.Name`           | Interface name               |
-| WAN Link Status    | `Device.X_RDK_WanManager.CPEInterface.%d.Wan.LinkStatus` | Link status (`Up`/`Down`)    |
-| WAN Base Interface | `Device.X_RDK_WanManager.CPEInterface.%d.Phy.Path`       | Lower layer path             |
+| Parameter                                                  | Use                           |
+| ---------------------------------------------------------- | ----------------------------- |
+| `Device.X_RDK_WanManager.InterfaceNumberOfEntries`         | Read to enumerate interfaces  |
+| `Device.X_RDK_WanManager.Interface.%d.Name`                | Read, matched to VEIP name    |
+| `Device.X_RDK_WanManager.Interface.%d.BaseInterface`       | Read, compared to LowerLayers |
+| `Device.X_RDK_WanManager.Interface.%d.BaseInterfaceStatus` | Written `Up`/`Down`           |
 
-### WAN Unification Mode
+**Standard** (via ETH Manager):
 
-| Parameter          | Path                                                       | Description                         |
-| ------------------ | ---------------------------------------------------------- | ----------------------------------- |
-| WAN NOE            | `Device.X_RDK_WanManager.InterfaceNumberOfEntries`         | Number of WAN interfaces            |
-| WAN IF Name        | `Device.X_RDK_WanManager.Interface.%d.Name`                | Interface name                      |
-| WAN Link Status    | `Device.X_RDK_WanManager.Interface.%d.BaseInterfaceStatus` | Base interface status (`Up`/`Down`) |
-| WAN Base Interface | `Device.X_RDK_WanManager.Interface.%d.BaseInterface`       | Base interface path                 |
+| Parameter                                                                                    | Use                                                  |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `Device.Ethernet.X_RDK_InterfaceNumberOfEntries`, `Device.Ethernet.X_RDK_Interface.%d.`      | Interface count and table                            |
+| `Device.Ethernet.X_RDK_Interface.%d.Name` / `LowerLayers` / `Enable`                         | Set when the interface is added and enabled/disabled |
+| `Device.X_RDK_WanManager.CPEInterface.3.Name`                                                | Set on interface add (instance `3` is hardcoded)     |
 
----
+## 5. HAL Event Subscriptions
 
-## ETH Manager Integration Parameters
+Subscribed with `onChange` by `GponMgr_subscribe_hal_events()` (`gponmgr_controller.c`).
 
-Used in standard mode only (when `WAN_MANAGER_UNIFICATION_ENABLED` is not defined).
+| Event                                           | Callback                          |
+| ----------------------------------------------- | --------------------------------- |
+| `Device.X_RDK_ONT.PhysicalMedia.%ld.Status`     | `eventcb_PhysicalMediaStatus`     |
+| `Device.X_RDK_ONT.PhysicalMedia.%ld.Alarm`      | `eventcb_PhysicalMediaAlarmsAll`  |
+| `Device.X_RDK_ONT.Veip.%ld.AdministrativeState` | `eventcb_VeipAdministrativeState` |
+| `Device.X_RDK_ONT.Veip.%ld.OperationalState`    | `eventcb_VeipOperationalState`    |
+| `Device.X_RDK_ONT.Ploam.RegistrationState`      | `eventcb_PloamRegistrationState`  |
 
-| Parameter          | Path                                             | Description                       |
-| ------------------ | ------------------------------------------------ | --------------------------------- |
-| ETH IF Count       | `Device.Ethernet.X_RDK_InterfaceNumberOfEntries` | Number of RDK Ethernet interfaces |
-| ETH IF Table       | `Device.Ethernet.X_RDK_Interface.%d.`            | Per-interface object              |
-| ETH IF Name        | `Device.Ethernet.X_RDK_Interface.%d.Name`        | Interface name                    |
-| ETH IF LowerLayers | `Device.Ethernet.X_RDK_Interface.%d.LowerLayers` | Lower layer VEIP node path        |
-| ETH IF Enable      | `Device.Ethernet.X_RDK_Interface.%d.Enable`      | Enable/disable the interface      |
+## 6. HAL Connection Flow
 
----
-
-## HAL Event Subscription Parameters
-
-Subscribed at runtime by `GponMgr_subscribe_hal_events()` in `source/GponManager/gponmgr_controller.c`.
-
-| Event Name Pattern                              | Callback                          | Trigger                         |
-| ----------------------------------------------- | --------------------------------- | ------------------------------- |
-| `Device.X_RDK_ONT.PhysicalMedia.%ld.Status`     | `eventcb_PhysicalMediaStatus`     | PM status change                |
-| `Device.X_RDK_ONT.PhysicalMedia.%ld.Alarm`      | `eventcb_PhysicalMediaAlarmsAll`  | PM alarm change                 |
-| `Device.X_RDK_ONT.Veip.%ld.AdministrativeState` | `eventcb_VeipAdministrativeState` | VEIP admin state change         |
-| `Device.X_RDK_ONT.Veip.%ld.OperationalState`    | `eventcb_VeipOperationalState`    | VEIP operational state change   |
-| `Device.X_RDK_ONT.Ploam.RegistrationState`      | `eventcb_PloamRegistrationState`  | PLOAM registration state change |
-
-All events are subscribed with notification type `onChange`.
-
----
-
-## Operational Flow
+`GponHal_Init()` in `gponmgr_dml_hal.c`:
 
 ```mermaid
 flowchart TD
-    CONF["Load gpon_manager_conf.json\n(or wan_unify variant)"]
-    VALIDATE["json_hal_client_init()\nSchema validation"]
-    CONNECT["json_hal_client_run()\nConnect to TCP:40100"]
-    RETRY["Retry connection\n(max 10 attempts, 1s interval)"]
-    RUNNING["Operational\nData model active\nState machines running"]
-    FAIL["Return ANSC_STATUS_FAILURE"]
+    START["GponHal_Init()"]
+    UNIFY{"WAN Unification?"}
+    LAUNCH["Start json_hal_server_gpon<br/>with the wan_unify config"]
+    INIT["json_hal_client_init()"]
+    RUN["json_hal_client_run()"]
+    CHECK{"Client connected?<br/>up to 10 checks, 1 s apart"}
+    FAIL["Return failure"]
+    OK["Return success"]
 
-    CONF --> VALIDATE
-    VALIDATE --> CONNECT
-    CONNECT -->|"Connected"| RUNNING
-    CONNECT -->|"Not connected"| RETRY
-    RETRY -->|"Connected within 10 retries"| RUNNING
-    RETRY -->|"Max retries exceeded"| FAIL
+    START --> UNIFY
+    UNIFY -->|"yes"| LAUNCH --> INIT
+    UNIFY -->|"no"| INIT
+    INIT -->|"error"| FAIL
+    INIT -->|"ok"| RUN
+    RUN -->|"error"| FAIL
+    RUN -->|"ok"| CHECK
+    CHECK -->|"yes"| OK
+    CHECK -->|"no"| FAIL
 ```
 
----
-
-## Troubleshooting
-
-### Common Problems
-
-| Issue                                          | Cause                                            | Resolution                                                                                  |
-| ---------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `Failed to initialise json hal client library` | Config file not found at expected path           | Verify `/etc/rdk/conf/gpon_manager_conf.json` exists and is valid JSON                      |
-| `Failed to connect to the hal server`          | `json_hal_server_gpon` not running or wrong port | Check that the HAL server is started and `server_port` matches in config                    |
-| Component health stays at Yellow after startup | `RegisterCcspDataModel2` failed                  | Confirm `RdkGponManager.xml` is deployed and CR is reachable                                |
-| No event updates received                      | HAL subscriptions failed                         | Review trace logs for `Failed to subscribe to` messages from `GponMgr_subscribe_hal_events` |
-| VEIP link state machine not starting           | VEIP data not populated from HAL                 | Confirm HAL returns valid VEIP data; check HAL schema compatibility                         |
-| Process fails to start                         | Cannot connect to message bus                    | Verify `msg_daemon.cfg` and that the message bus daemon is running                          |
-| HAL connection timeout                         | `json_hal_server_gpon` not running or wrong port | Check `gpon_manager_conf.json` port; verify HAL server is running                           |
-| No GPON data populated                         | HAL server returns empty or invalid data         | Verify HAL schema file path in config; check ONT hardware is present                        |
-| WAN interface not created                      | State machine thread not started or VEIP not enabled | Check VEIP `AdministrativeState` from HAL; review `CcspTraceError` logs                 |
-
-### Validation Commands
+## 7. Verify
 
 ```bash
-# Example only.
-# Replace with actual commands for the target platform.
-
-# Check if gponmanager is running
 cat /var/tmp/gponmanager.pid
-ps aux | grep gponmanager
-
-# Verify configuration file
-cat /etc/rdk/conf/gpon_manager_conf.json
-
-# Check CCSP data model access (if dmcli is available)
 dmcli eRT getv Device.X_RDK_ONT.PhysicalMedia.1.Status
 dmcli eRT getv Device.X_RDK_ONT.Ploam.RegistrationState
 ```
 
----
+`/tmp/GponMgrDml_Initialized` is created once initialisation completes.
 
-## Best Practices
+## 8. Troubleshooting
 
-### Configuration Management
+| Symptom                                        | Cause / action                                                                                      |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `Failed to initialise json hal client library` | Config or schema missing/invalid. Check the config file for your mode and `hal_schema_path`.        |
+| `Failed to connect to the hal server`          | `json_hal_server_gpon` not running or wrong `server_port`.                                          |
+| `Failed to subscribe to ...`                   | HAL subscription failed; no events will be received.                                                |
+| Process exits at startup                       | `Cdm_Init` failed; see `Cdm_Init: <error>` on stderr.                                               |
+| WAN interface not created                      | Link SM stays DOWN unless VEIP is `Unlock` + `veip_Up` and the Active PM has no LOS. Check values.  |
 
-- Do not modify `hal_schema_path` unless deploying a custom schema; the schema file must match the version expected by the JSON HAL server.
-- `server_port` must match the port configured in the HAL server's own configuration.
-- Both config file variants (`gpon_manager_conf.json` and `gpon_manager_wan_unify_conf.json`) must be deployed to the target filesystem regardless of build mode, to avoid startup failures in field-switched configurations.
+## 9. Adding a Data Model Parameter
 
-### Deployment
-
-- The PID file `/var/tmp/gponmanager.pid` is written at startup. Use this file to verify process health from monitoring scripts.
-- When using `ENABLE_SD_NOTIFY`, the systemd unit file must include `Type=notify` to benefit from the readiness notification.
-- The sentinel file `/tmp/GponMgrDml_Initialized` is created after successful DML initialisation. Other components can poll this file to coordinate startup order.
-
-### Maintenance
-
-- Schema files in `hal_schema/` must be kept in sync with the vendor HAL server implementation.
-- When upgrading, ensure the schema version constant (`"0.0.1"` in `gpon_hal_schema.json`) matches what the HAL server advertises.
+1. `gponmgr_dml_hal_param.c`: add the `Map_hal_dml_*` mapping.
+2. `gponmgr_dml_hal.c`: fetch it in the matching `GponHal_get_*`.
+3. `gponmgr_dml_func.c`: add the `Get/SetParam*Value` accessor.
+4. `config/RdkGponManager.xml`: declare the parameter.
+5. `gponmgr_dml_data.h`: add the field to the data store struct.

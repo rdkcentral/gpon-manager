@@ -12,13 +12,13 @@ The SSP layer does not contain application-specific logic; it establishes the CC
 
 ```mermaid
 graph LR
-    OS["Operating System\n(POSIX signals, fork)"]
-    MAIN["ssp_main.c\nmain() / daemonize() / sig_handler()"]
+    OS["Operating System<br/>(POSIX signals, fork)"]
+    MAIN["ssp_main.c<br/>main() / daemonize() / sig_handler()"]
     DISPATCH["cmd_dispatch()"]
-    MBI["ssp_messagebus_interface.c\nssp_Mbi_MessageBusEngage()"]
-    ACTION["ssp_action.c\nssp_create() / ssp_engage() / ssp_cancel()"]
-    CPE["DSLH CPE Controller\n(CCSP Framework)"]
-    CCD["CCD Interface\n(Component health, logging, memory)"]
+    MBI["ssp_messagebus_interface.c<br/>ssp_Mbi_MessageBusEngage()"]
+    ACTION["ssp_action.c<br/>ssp_create() / ssp_engage() / ssp_cancel()"]
+    CPE["DSLH CPE Controller<br/>(CCSP Framework)"]
+    CCD["CCD Interface<br/>(Component health, logging, memory)"]
 
     OS --> MAIN
     MAIN --> DISPATCH
@@ -63,8 +63,8 @@ Process entry point. Parses command-line arguments, initialises the RDK logger, 
 #### Outputs
 
 - PID written to `/var/tmp/gponmanager.pid`.
-- Sentinel file `/tmp/GponMgrDml_Initialized` created after DML init (via `system()` call).
-- In daemon mode: enters `while(1) { sleep(30); }` loop.
+- Sentinel file `/tmp/GponMgrDml_Initialized` created with `system("touch ...")` after `cmd_dispatch('e')` and `Cdm_Init()` succeed.
+- In daemon mode: enters `while(1) { sleep(30); }`. With `-c`, reads commands from stdin until `q`.
 
 #### Processing
 
@@ -86,7 +86,7 @@ Process entry point. Parses command-line arguments, initialises the RDK logger, 
 
 #### Purpose
 
-Forks the process to background, calls `setsid()` to create a new session, and redirects standard file descriptors to `/dev/null` in release builds.
+Forks the process to background and calls `setsid()` to create a new session. Unless `_DEBUG` is defined, it redirects stdin, stdout and stderr to `/dev/null`.
 
 ---
 
@@ -109,7 +109,7 @@ Dispatches runtime commands. Called with `'e'` at startup, and optionally with `
 
 #### Purpose
 
-Allocates and initialises the component data structures. Creates the CCD interface (`CCSP_CCD_INTERFACE`) and the library callback interface (`DSLH_LCB_INTERFACE`), and creates the DSLH CPE Controller object.
+Allocates and initialises the component data structures. Creates the CCD interface (`CCSP_CCD_INTERFACE`) and the library callback interface (`DSLH_LCB_INTERFACE`), and creates the DSLH CPE Controller object. Returns `ANSC_STATUS_RESOURCES` if an allocation fails.
 
 #### Processing
 
@@ -125,16 +125,15 @@ Allocates and initialises the component data structures. Creates the CCD interfa
 
 #### Purpose
 
-Engages the DSLH CPE Controller and registers the GPON Manager data model with the CCSP Component Registry.
+Engages the DSLH CPE Controller and registers the GPON Manager data model with the CCSP Component Registry. Always returns `ANSC_STATUS_SUCCESS`; the registration result only controls the health value.
 
 #### Processing
 
 1. Sets component health to Yellow.
-2. Adds `DSLH_LCB_INTERFACE`, `CCC_MBI_INTERFACE`, and `CCSP_CCD_INTERFACE` to the CPE Controller.
-3. Sets the D-Bus handle on the CPE Controller.
-4. Calls `pDslhCpeController->Engage()`, which in turn calls `GponMgrDml_Init()` (via the LCB interface).
-5. Calls `pDslhCpeController->RegisterCcspDataModel2()` with the CR name, `DMPackCreateDataModelXML`, component name, version, path, and subsystem prefix.
-6. On success, sets component health to Green.
+2. Adds `DSLH_LCB_INTERFACE`, `CCC_MBI_INTERFACE`, and `CCSP_CCD_INTERFACE` to the CPE Controller, and sets the D-Bus handle.
+3. Calls `pDslhCpeController->Engage()`. The controller uses the LCB interface to call `GponMgrDml_Init()` (`InitLibrary`).
+4. Calls `pDslhCpeController->RegisterCcspDataModel2()` with the CR name, `DMPackCreateDataModelXML`, component name, version, path, and subsystem prefix.
+5. On success, sets component health to Green.
 
 ---
 
@@ -142,7 +141,7 @@ Engages the DSLH CPE Controller and registers the GPON Manager data model with t
 
 #### Purpose
 
-Deregisters the component from the CCSP Component Registry, cancels the CPE Controller, and frees all allocated resources.
+Deregisters the component from the CCSP Component Registry (`CcspBaseIf_unregisterComponent`), cancels the CPE Controller, and frees the CCD interface and component object. Returns immediately if the component object does not exist.
 
 ---
 
@@ -152,37 +151,39 @@ Implement the `CCSP_CCD_INTERFACE` required by the CCSP framework for component 
 
 | Function | Purpose |
 |----------|---------|
-| `ssp_CcdIfGetComponentName()` | Returns `COMPONENT_NAME_GPON_MANAGER` |
-| `ssp_CcdIfGetComponentVersion()` | Returns component version (`1`) |
-| `ssp_CcdIfGetComponentHealth()` | Returns current health: Red / Yellow / Green |
-| `ssp_CcdIfGetComponentState()` | Returns current state: Initializing / Running / Blocked |
-| `ssp_CcdIfGetLoggingEnabled()` / `ssp_CcdIfSetLoggingEnabled()` | Controls RDK trace logging |
-| `ssp_CcdIfGetLoggingLevel()` / `ssp_CcdIfSetLoggingLevel()` | Controls RDK trace level |
-| `ssp_CcdIfGetMemConsumed()` | Returns live memory consumption via `AnscGetComponentMemorySize()` |
-| `ssp_CcdIfGetMemMaxUsage()` | Returns peak memory usage from `g_ulAllocatedSizePeak` |
+| `ssp_CcdIfGetComponentName()` | Returns the component name |
+| `ssp_CcdIfGetComponentVersion()` | Returns the component version (`1`) |
+| `ssp_CcdIfGetComponentAuthor()` | Returns the author string |
+| `ssp_CcdIfGetComponentHealth()` | Returns the health value (Red / Yellow / Green) |
+| `ssp_CcdIfGetComponentState()` | Returns the state field (always Running) |
+| `ssp_CcdIfGetLoggingEnabled()` / `ssp_CcdIfSetLoggingEnabled()` | Reads or sets the logging flag; setting it updates the RDK trace level |
+| `ssp_CcdIfGetLoggingLevel()` / `ssp_CcdIfSetLoggingLevel()` | Reads or sets the trace level |
+| `ssp_CcdIfGetMemConsumed()` | Returns current memory consumption |
+| `ssp_CcdIfGetMemMaxUsage()` | Returns peak memory usage |
+| `ssp_CcdIfGetMemMinUsage()` | Returns the stored minimum memory usage |
+| `ssp_CcdIfApplyChanges()` | Returns success (settings take effect immediately) |
 
 ---
 
 ## Data Structures
 
-```c
-// Example only.
-// Replace with actual data structures.
+The component object is defined in `ssp_internal.h`.
 
+```c
 typedef struct _COMPONENT_COMMON_GPON_MANAGER
 {
-    char*   Name;         // Component name string
-    ULONG   Version;      // Component version
-    char*   Author;       // Author string
-    ULONG   Health;       // Red(1) / Yellow(2) / Green(3)
-    ULONG   State;        // Initializing(1) / Running(2) / Blocked(3)
-    BOOL    LogEnable;    // Logging enabled flag
-    ULONG   LogLevel;     // CCSP trace level
-    ULONG   MemMaxUsage;  // Peak memory usage
-    ULONG   MemMinUsage;  // Minimum memory usage
-    ULONG   MemConsumed;  // Current memory consumption
+    char*   Name;
+    ULONG   Version;
+    char*   Author;
+    ULONG   Health;        // COMMON_COMPONENT_HEALTH_Red / Yellow / Green
+    ULONG   State;         // COMMON_COMPONENT_STATE_Running (set at init, never changed)
+    BOOL    LogEnable;
+    ULONG   LogLevel;
+    ULONG   MemMaxUsage;
+    ULONG   MemMinUsage;
+    ULONG   MemConsumed;
 }
-COMPONENT_COMMON_GPON_MANAGER;
+COMPONENT_COMMON_GPON_MANAGER, *PCOMPONENT_COMMON_GPON_MANAGER;
 ```
 
 ---
@@ -191,10 +192,9 @@ COMPONENT_COMMON_GPON_MANAGER;
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Red : Process starts\n(ComponentCommonDmInit)
-    Red --> Yellow : ssp_engage() called
+    [*] --> Red : ComponentCommonDmInit()
+    Red --> Yellow : ssp_engage() starts
     Yellow --> Green : RegisterCcspDataModel2() succeeds
-    Green --> Red : ssp_cancel() called
 ```
 
 Health states:
@@ -202,26 +202,27 @@ Health states:
 | Value | Constant | Meaning |
 |-------|----------|---------|
 | 1 | `COMMON_COMPONENT_HEALTH_Red` | Not initialised |
-| 2 | `COMMON_COMPONENT_HEALTH_Yellow` | Engaging, not yet registered |
-| 3 | `COMMON_COMPONENT_HEALTH_Green` | Fully operational |
+| 2 | `COMMON_COMPONENT_HEALTH_Yellow` | Engaging, or registration failed |
+| 3 | `COMMON_COMPONENT_HEALTH_Green` | Data model registered |
+
+`ssp_cancel()` frees the component object and does not reset health.
 
 ---
 
 ## Signal Handling
 
+Handlers are registered in `main()` (`ssp_main.c`) for `SIGTERM`, `SIGINT`, `SIGUSR1`, `SIGUSR2`, `SIGSEGV`, `SIGBUS`, `SIGKILL`, `SIGFPE`, `SIGILL`, `SIGQUIT`, `SIGHUP` and `SIGALRM`. `sig_handler()` treats them as follows:
+
 | Signal | Handler Action |
 |--------|---------------|
-| `SIGTERM` | Exit process |
-| `SIGINT` | Exit process |
-| `SIGUSR1` | Log and re-register handler |
-| `SIGUSR2` | Log |
-| `SIGCHLD` | Log and re-register handler |
-| `SIGPIPE` | Log and re-register handler |
-| `SIGALRM` | Log warning and re-register handler |
-| `SIGSEGV` / `SIGBUS` / `SIGILL` / `SIGFPE` / `SIGQUIT` / `SIGHUP` | Print stack backtrace, exit |
-| `SIGKILL` | Print stack backtrace, exit |
+| `SIGINT` | Logs and exits with status 0 |
+| `SIGUSR1`, `SIGUSR2` | Logs only; the process keeps running |
+| `SIGALRM` | Logs a warning only; the process keeps running |
+| `SIGTERM`, `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL`, `SIGQUIT`, `SIGHUP` | Prints a stack backtrace, then exits with status 0 |
 
-When `INCLUDE_BREAKPAD` is defined, crash signals are delegated to `breakpad_ExceptionHandler()`.
+`SIGKILL` cannot be caught, so the process is terminated without a handler.
+
+When `INCLUDE_BREAKPAD` is defined, `breakpad_ExceptionHandler()` is installed and only `SIGALRM` is registered with `sig_handler()`.
 
 ---
 
@@ -249,9 +250,9 @@ When `INCLUDE_BREAKPAD` is defined, crash signals are delegated to `breakpad_Exc
 
 ## Error Handling
 
-| Error | Cause | Recovery |
+| Error | Cause | Behaviour |
 |-------|-------|---------|
-| `ANSC_STATUS_RESOURCES` from `ssp_create()` | Memory allocation failure | Logged; startup aborts |
-| PID file creation failure | `/var/tmp/` not writable | Warning logged; process returns 1 |
-| `Cdm_Init()` failure | Device management init failed | Error printed to stderr; process exits |
-| `RegisterCcspDataModel2()` failure | CR not reachable or DM XML error | Health stays Yellow; logged |
+| `ANSC_STATUS_RESOURCES` from `ssp_create()` | Memory allocation failure | Return value is ignored by `cmd_dispatch('e')` |
+| `/var/tmp/gponmanager.pid` cannot be opened | `/var/tmp/` not writable | Warning logged; `main()` returns 1 |
+| `Cdm_Init()` failure | Device management init failed | Error printed to stderr; process exits with status 1 |
+| `RegisterCcspDataModel2()` failure | CR not reachable or DM XML error | Health stays Yellow; `ssp_engage()` still returns success |
